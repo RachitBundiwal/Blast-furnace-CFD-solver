@@ -1,0 +1,9 @@
+build*/
+!build.sh
+*.exe
+*.o
+[Oo]utput*/
+test[0-9]*/
+dataset/
+*.bf2d
+*.sum
