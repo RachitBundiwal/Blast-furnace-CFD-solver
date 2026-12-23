@@ -1,0 +1,6 @@
+# Regenerable outputs, kept out of git (README.md says how to rebuild them)
+data/runs/
+data/dataset/
+data/*.log
+rom/model.pkl
+rom/study/out/

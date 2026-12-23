@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>bf2d twin viewer</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1d2330; --muted: #6b7385; --line: #e2e5ea; --bad: #c62828; --ok: #2e7d32; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, Segoe UI, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0; }
+  #status { color: var(--muted); }
+  #err { color: var(--bad); }
+  main { display: grid; grid-template-columns: auto 1fr; gap: 14px; padding: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .tile { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .tile .k { color: var(--muted); font-size: 11px; }
+  .tile .v { font-size: 17px; font-variant-numeric: tabular-nums; }
+  .tile .s { color: var(--muted); font-size: 12px; }
+  .right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 2px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child, td:nth-child(2) { text-align: left; }
+  tr.fault td { color: var(--bad); font-weight: 600; }
+  .scroll { max-height: 300px; overflow: auto; }
+  #map { display: block; }
+  #tip { position: fixed; pointer-events: none; background: #1d2330; color: #fff; padding: 3px 6px; border-radius: 4px; font-size: 12px; display: none; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+  label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); }
+  input[type=number] { width: 130px; padding: 3px; }
+  .up { color: var(--bad); } .down { color: #1565c0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>bf2d digital twin</h1>
+  <label>Field <select id="field"></select></label>
+  <label><span>&nbsp;</span><span><input type="checkbox" id="showStd"> show std</span></label>
+  <label><span>&nbsp;</span><span><input type="checkbox" id="showWhatif" disabled> map: what-if</span></label>
+  <span id="status">connecting...</span>
+  <span id="err"></span>
+</header>
+<main>
+  <div class="card"><h2 id="mapTitle">Field</h2><canvas id="map" width="460" height="760"></canvas></div>
+  <div class="right">
+    <div class="card"><h2>KPIs (mean ± std)</h2><div class="tiles" id="kpis"></div></div>
+    <div class="card"><h2>Calibration estimate (mean ± std)</h2><div class="tiles" id="cal"></div></div>
+    <div class="card"><h2>What-if (current calibration)</h2>
+      <form id="wf"><span id="wfInputs" style="display:contents"></span><button type="submit">Run what-if</button></form>
+      <div id="wres" style="margin-top:8px"></div>
+    </div>
+    <div class="card"><h2>Sensors</h2><div class="scroll"><table id="sens"></table></div></div>
+  </div>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+const url = new URLSearchParams(location.search).get("ws") || "ws://localhost:8765";
+const $ = id => document.getElementById(id);
+const KPIS = [["out_hot_metal_temperature_C", "Hot metal T", "C", 1], ["out_hm_silicon_pct", "HM [Si]", "%", 3],
+  ["out_pressure_drop_bar", "Pressure drop", "bar", 3], ["out_blast_pressure_bar", "Blast pressure", "bar", 3],
+  ["out_top_gas_temperature_C", "Top gas T", "C", 1], ["out_eta_CO_pct", "eta CO", "%", 2],
+  ["out_cz_top_m", "Cohesive zone top", "m", 2], ["out_cz_bottom_m", "Cohesive zone bottom", "m", 2],
+  ["out_total_fuel_kg_tHM", "Total fuel", "kg/tHM", 1], ["out_heat_loss_MW", "Heat loss", "MW", 2]];
+const WHATIF = ["in_blast_temp_C", "in_pci_kg_tHM", "in_o2_enrich"];
+let ws, meta = null, state = null, whatif = null;
+
+function connect() {
+  ws = new WebSocket(url);
+  ws.onopen = () => { $("status").textContent = "connected " + url; };
+  ws.onclose = () => { $("status").textContent = "disconnected, retrying..."; setTimeout(connect, 2000); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "meta") { meta = m; setupMeta(); select(); }
+    else if (m.type === "state") { state = m; render(); }
+    else if (m.type === "whatif") { whatif = m; $("showWhatif").disabled = false; renderWhatif(); drawMap(); }
+    else if (m.type === "error") { $("err").textContent = m.message; setTimeout(() => { $("err").textContent = ""; }, 6000); }
+  };
+}
+
+function select() {
+  const f = $("field").value;
+  if (ws.readyState === 1 && f) ws.send(JSON.stringify({type: "fields", names: [f, f + "_std"]}));
+}
+
+function setupMeta() {
+  const sel = $("field"), cur = sel.value || "T_solid_C";
+  sel.innerHTML = meta.fields.map(f => `<option>${f}</option>`).join("");
+  sel.value = meta.fields.includes(cur) ? cur : meta.fields[0];
+  const names = WHATIF.filter(n => meta.inputs.includes(n));
+  const use = names.length ? names : meta.inputs.slice(0, 3);
+  $("wfInputs").innerHTML = use.map(n => {
+    const b = (meta.bounds || {})[n] || ["", ""];
+    return `<label>${n} [${fmt(b[0])}, ${fmt(b[1])}]<input type="number" step="any" name="${n}"></label>`;
+  }).join("");
+}
+
+const fmt = (v, d = 4) => v === null || v === undefined || v === "" ? "-" : String(Number((+v).toPrecision(d)));
+const fix = (v, d) => v === null || v === undefined ? "-" : (+v).toFixed(d);
+
+function decode(b64) {
+  const s = atob(b64), u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return new Float32Array(u.buffer);               // row-major (nz, nr), NaN outside the mask
+}
+
+function tile(k, v, s, unit, d) {
+  return `<div class="tile"><div class="k">${k}</div><div class="v">${fix(v, d)} <span class="s">${unit}</span></div>` +
+         `<div class="s">± ${fix(s, d)}</div></div>`;
+}
+
+function render() {
+  $("status").textContent = `t = ${(state.t / 60).toFixed(1)} min · ${url}`;
+  $("kpis").innerHTML = KPIS.filter(k => k[0] in state.kpis_mean)
+    .map(([k, l, u, d]) => tile(l, state.kpis_mean[k], state.kpis_std[k], u, d)).join("");
+  $("cal").innerHTML = Object.keys(state.cal_mean).map(k => {
+    const d = Math.abs(state.cal_mean[k]) < 2 ? 3 : 1;
+    return tile(k.replace("cal_", "").replace(/_/g, " "), state.cal_mean[k], state.cal_std[k], k.includes("temperature") ? "K" : "", d);
+  }).join("");
+  const kind = Object.fromEntries((meta ? meta.sensors : []).map(s => [s.id, s]));
+  $("sens").innerHTML = "<tr><th>id</th><th>kind</th><th>measured</th><th>predicted</th><th>z</th><th>fault</th></tr>" +
+    state.sensors.map(s => {
+      const z = s.z_score, c = z === null ? "" : Math.abs(z) > 3 ? "up" : "";
+      const u = kind[s.id] ? kind[s.id].unit : "";
+      return `<tr class="${s.fault ? "fault" : ""}"><td>${s.id}</td><td>${kind[s.id] ? kind[s.id].kind : ""}</td>` +
+             `<td>${fmt(s.measured, 5)} ${s.measured === null ? "" : u}</td><td>${fmt(s.predicted, 5)} ${u}</td>` +
+             `<td class="${c}">${fix(z, 2)}</td><td>${s.fault ? "FAULT" : ""}</td></tr>`;
+    }).join("");
+  const inputs = $("wfInputs").querySelectorAll("input");
+  inputs.forEach(i => { if (!i.value && state.inputs[i.name] !== undefined) i.value = fmt(state.inputs[i.name], 5); });
+  drawMap();
+}
+
+function renderWhatif() {
+  const rows = KPIS.filter(k => k[0] in whatif.kpis_mean && k[0] in state.kpis_mean).map(([k, l, u, d]) => {
+    const a = state.kpis_mean[k], b = whatif.kpis_mean[k], dd = b - a;
+    return `<tr><td>${l}</td><td>${u}</td><td>${fix(a, d)}</td><td>${fix(b, d)} ± ${fix(whatif.kpis_std[k], d)}</td>` +
+           `<td class="${dd > 0 ? "up" : "down"}">${dd > 0 ? "+" : ""}${fix(dd, d)}</td></tr>`;
+  }).join("");
+  $("wres").innerHTML = `<table><tr><th>KPI</th><th></th><th>now</th><th>what-if</th><th>change</th></tr>${rows}</table>`;
+}
+
+function turbo(x) {                                 // polynomial fit of the Turbo colormap, x in [0, 1]
+  x = Math.min(1, Math.max(0, x));
+  const r = 0.1357 + x * (4.5974 - x * (42.3277 - x * (130.5887 - x * (150.5666 - x * 58.1375))));
+  const g = 0.0914 + x * (2.1856 + x * (4.8052 - x * (14.0195 - x * (4.2109 + x * 2.7747))));
+  const b = 0.1067 + x * (12.5925 - x * (60.1097 - x * (109.0745 - x * (88.5066 - x * 26.8183))));
+  const c = v => Math.round(255 * Math.min(1, Math.max(0, v)));
+  return `rgb(${c(r)},${c(g)},${c(b)})`;
+}
+
+function edges(c) {                                  // cell edges from cell centres
+  const e = [Math.max(0, c[0] - (c[1] - c[0]) / 2)];
+  for (let i = 1; i < c.length; i++) e.push((c[i - 1] + c[i]) / 2);
+  e.push(c[c.length - 1] + (c[c.length - 1] - c[c.length - 2]) / 2);
+  return e;
+}
+
+let geo = null;
+function drawMap() {
+  if (!meta || !state) return;
+  const f = $("field").value, std = $("showStd").checked, src = $("showWhatif").checked && whatif ? whatif : state;
+  const key = std ? f + "_std" : f;
+  const cv = $("map"), g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  $("mapTitle").textContent = `${key}${src === whatif ? " (what-if)" : ""} · r-z section, mirrored about the axis`;
+  if (!src.fields[key]) { g.fillText("waiting for " + key + "...", 20, 20); return; }
+  const a = decode(src.fields[key]), nr = meta.r.length, nz = meta.z.length;
+  const re = edges(meta.r), ze = edges(meta.z), R = re[nr], H = ze[nz];
+  const pad = 30, cbw = 70, s = Math.min((cv.width - 2 * pad - cbw) / (2 * R), (cv.height - 2 * pad) / H);
+  const x0 = pad + R * s, y0 = pad + H * s;
+  let lo = Infinity, hi = -Infinity;
+  for (const v of a) if (!Number.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const span = hi > lo ? hi - lo : 1;
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nr; i++) {
+    const v = a[j * nr + i];
+    if (Number.isNaN(v)) continue;
+    g.fillStyle = turbo((v - lo) / span);
+    const w = (re[i + 1] - re[i]) * s + 0.6, h = (ze[j + 1] - ze[j]) * s + 0.6, y = y0 - ze[j + 1] * s;
+    g.fillRect(x0 + re[i] * s, y, w, h);              // right half
+    g.fillRect(x0 - re[i + 1] * s, y, w, h);          // mirrored left half
+  }
+  g.strokeStyle = "#999"; g.setLineDash([4, 4]);
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y0 - H * s); g.stroke(); g.setLineDash([]);
+  const flt = Object.fromEntries(state.sensors.map(x => [x.id, x.fault]));
+  for (const x of meta.sensors) if (x.r !== null && x.z !== null) {
+    g.beginPath(); g.arc(x0 + x.r * s, y0 - x.z * s, 3.5, 0, 7);
+    g.fillStyle = flt[x.id] ? "#c62828" : "#fff"; g.fill(); g.strokeStyle = "#000"; g.stroke();
+  }
+  const cx = cv.width - cbw + 10, ch = H * s;
+  for (let k = 0; k < ch; k++) { g.fillStyle = turbo(1 - k / ch); g.fillRect(cx, pad + k, 14, 1.5); }
+  g.fillStyle = "#1d2330"; g.font = "12px system-ui";
+  g.fillText(fmt(hi, 4), cx + 18, pad + 10); g.fillText(fmt(lo, 4), cx + 18, pad + ch);
+  g.fillText("z = 0", 2, y0); g.fillText(`${H.toFixed(1)} m`, 2, pad + 10);
+  geo = {a, re, ze, s, x0, y0, nr, nz, key};
+}
+
+$("map").addEventListener("mousemove", e => {
+  const tip = $("tip");
+  if (!geo) return;
+  const b = e.target.getBoundingClientRect(), r = Math.abs(e.clientX - b.left - geo.x0) / geo.s, z = (geo.y0 - (e.clientY - b.top)) / geo.s;
+  const i = geo.re.findIndex((v, k) => k < geo.nr && r >= v && r < geo.re[k + 1]);
+  const j = geo.ze.findIndex((v, k) => k < geo.nz && z >= v && z < geo.ze[k + 1]);
+  const v = i >= 0 && j >= 0 ? geo.a[j * geo.nr + i] : NaN;
+  if (Number.isNaN(v)) { tip.style.display = "none"; return; }
+  tip.style.display = "block"; tip.style.left = e.clientX + 12 + "px"; tip.style.top = e.clientY + 12 + "px";
+  tip.textContent = `r ${r.toFixed(2)} m, z ${z.toFixed(2)} m: ${geo.key} = ${fmt(v, 5)}`;
+});
+$("map").addEventListener("mouseleave", () => { $("tip").style.display = "none"; });
+$("field").addEventListener("change", () => { select(); drawMap(); });
+$("showStd").addEventListener("change", drawMap);
+$("showWhatif").addEventListener("change", drawMap);
+$("wf").addEventListener("submit", e => {
+  e.preventDefault();
+  const inputs = {};
+  for (const i of $("wfInputs").querySelectorAll("input")) if (i.value !== "") inputs[i.name] = parseFloat(i.value);
+  ws.send(JSON.stringify({type: "whatif", inputs}));
+});
+connect();
+</script>
+</body>
+</html>
