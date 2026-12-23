@@ -55,7 +55,6 @@ struct ResidualSnapshot {
         w = std::max(w, solid_max);
         return w;
     }
-    bool allBelow(double tol) const { return worst() < tol; }
 };
 
 class ResidualHistory {

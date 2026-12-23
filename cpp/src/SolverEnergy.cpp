@@ -147,6 +147,7 @@ EnergyResult solveEnergy(Fields& f, const Mesh& mesh, const Parameters& p,
         f_charge.data(), p.burden_inlet_temperature,
         p.softening_temperature, p.melting_temperature);
 
+    #pragma omp parallel for schedule(static)
     for (int j = 0; j < nz; ++j) {
         for (int i = 0; i < nr; ++i) {
             if (!mesh.active(i, j)) continue;
@@ -277,6 +278,8 @@ EnergyResult solveEnergy(Fields& f, const Mesh& mesh, const Parameters& p,
     }
 
     // ---- Assemble ----------------------------------------------------------
+    struct NorthSrc { int s; double m, cp, hs, T; };
+    std::vector<NorthSrc> nsrc;   // the cells feeding each one from above
     for (int j = 0; j < nz; ++j) {
         for (int i = 0; i < nr; ++i) {
             const int kg = idxG(i, j, nr);
@@ -326,6 +329,10 @@ EnergyResult solveEnergy(Fields& f, const Mesh& mesh, const Parameters& p,
             double aW = std::max( F_w, 0.0);
 
             // Diffusion.  Each face uses its OWN area and its own distance.
+            // Known (code audit, A1): a face to an inactive cell above or below
+            // (the stair-step wall) conducts to 0 K, ~5.5 MW at the reference
+            // case.  Closing it moves the cohesive zone and sets off its dP
+            // oscillation in more cases (README "Code audit"): fix both together.
             const double Dg_n = (j == nz - 1) ? 0.0
                 : 0.5 * (k_ax_g(i, j) + k_ax_g(i, j + 1)) * A_n / std::max(d_n, 1e-4);
             const double Dg_s = (j == 0) ? 0.0
@@ -632,8 +639,7 @@ EnergyResult solveEnergy(Fields& f, const Mesh& mesh, const Parameters& p,
             // Descent flux: the cells of the row above that feed this one
             // (Mesh::desc_src), each sending w x its own outflow at its own
             // temperature and composition.  s = -1 is the stockline charge.
-            struct NorthSrc { int s; double m, cp, hs, T; };
-            std::vector<NorthSrc> nsrc;
+            nsrc.clear();
             // Liquid stream: the TOTAL flow in from above (bed and liquid),
             // for the mass consumed in the cell; the bed part of the south
             // outflow; and the bed part of the flow deflected sideways.
@@ -883,12 +889,7 @@ EnergyResult solveEnergy(Fields& f, const Mesh& mesh, const Parameters& p,
                     const double T_up  = (f_out >= 0.0) ? TP  : TN;
                     corr += f_out * (hs_up - cp_fn * T_up);
                 }
-                {
-                    const double f_out = -Fm_ss;                // south, -z outward
-                    const double hs_up = (f_out >= 0.0) ? hsP : hsP;  // nothing below
-                    const double T_up  = (f_out >= 0.0) ? TP  : TP;
-                    corr += f_out * (hs_up - cp_fs * T_up);
-                }
+                corr += -Fm_ss * (hsP - cp_fs * TP);   // south, -z outward: nothing below
                 // Deflected burden: in at the west cell's temperature, out at
                 // ours -- the same flow priced the same way on both sides of
                 // the face, so the exchange is exactly conservative.
@@ -912,12 +913,7 @@ EnergyResult solveEnergy(Fields& f, const Mesh& mesh, const Parameters& p,
                 if (desc) {
                     // Exactly what the descent removed from each phase here.
                     H_out_cons = 0.0;
-                    double T_sol = 0.0, T_liq = 0.0;
-                    {
-                        std::array<double, NSOLID> fs;
-                        for (int ph = 0; ph < NSOLID; ++ph) fs[ph] = f.f_solid[ph](i, j);
-                        localMeltingRange(fs, f.metallization(i, j), p, T_sol, T_liq);
-                    }
+                    const double T_sol = Tsol_a(i, j), T_liq = Tliq_a(i, j);
                     const std::array<double, NSOLID> a_in =
                         arrivingFromAbove(f, mesh, charge, i, j);
                     for (int ph = 0; ph < NSOLID; ++ph) {

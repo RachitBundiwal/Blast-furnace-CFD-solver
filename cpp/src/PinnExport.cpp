@@ -498,13 +498,14 @@ void writePinnManifest(const std::string& path, const Parameters& p,
     os << "    \"manifest.json\": \"this file\"\n";
     os << "  },\n";
     os << "  \"conventions\": {\n";
-    os << "    \"coordinates\": \"r from the axis, z upward from the tuyere-band "
-          "base; r_norm = r/bosh_radius, z_norm = z/height\",\n";
+    os << "    \"coordinates\": \"r from the axis, z upward from the grid base (the "
+          "domain floor); r_norm = r/bosh_radius, z_norm = z/height, so z_norm can exceed 1\",\n";
     os << "    \"temperature_norm\": \"divided by the raceway flame temperature "
           "of that case (raft_K), so it is case-relative\",\n";
     os << "    \"pressure_norm\": \"divided by that case top pressure\",\n";
-    os << "    \"residual_sign\": \"outflow minus inflow minus source; zero when "
-          "the discrete equation is satisfied\",\n";
+    os << "    \"residual_sign\": \"outflow minus inflow minus source; continuity and "
+          "species are zero when the discrete equation is satisfied, the energy columns are "
+          "not (they omit conduction, dispersion and the TVD terms)\",\n";
     os << "    \"residual_units\": \"continuity and species kg/s per cell, "
           "energy W per cell; *_norm columns divide by the case bosh-gas mass "
           "flow (and a reference enthalpy flux for energy)\",\n";
@@ -641,14 +642,17 @@ SweepResult runSweep(const Parameters& base, const SweepSpec& spec,
     const int NV = 13;
     std::mt19937 rng(spec.seed);
     std::vector<std::vector<double> > lhs(NV, std::vector<double>(spec.n_cases));
+    // A one-case sweep draws uniformly, so --sweep 1 with different seeds gives
+    // different cases (the stratum centre would always be the envelope centre).
+    std::uniform_real_distribution<double> U(0.0, 1.0);
     for (int v = 0; v < NV; ++v) {
         for (int c = 0; c < spec.n_cases; ++c)
-            lhs[v][c] = (c + 0.5) / static_cast<double>(spec.n_cases);
+            lhs[v][c] = (c + (spec.n_cases == 1 ? U(rng) : 0.5)) / static_cast<double>(spec.n_cases);
         std::shuffle(lhs[v].begin(), lhs[v].end(), rng);
     }
     auto lerp = [](double lo, double hi, double t) { return lo + t * (hi - lo); };
 
-    bool first_case = true, first_cell = true;
+    bool first_case = true, first_cell = true, first_manifest = true;
 
     // Flame temperature of a candidate operating point, from the raceway
     // balance alone (no field solve).  The mesh only fixes the tuyere faces.
@@ -799,8 +803,8 @@ SweepResult runSweep(const Parameters& base, const SweepSpec& spec,
                 first_cell = false;
             }
 
-            if (c == 0) writePinnManifest(joinPath(out_dir, "manifest.json"),
-                                          p, sim.mesh());
+            if (first_manifest) writePinnManifest(joinPath(out_dir, "manifest.json"), p, sim.mesh());
+            first_manifest = false;
 
             std::map<std::string, double> fl;
             fl["case"] = c;
@@ -810,9 +814,9 @@ SweepResult runSweep(const Parameters& base, const SweepSpec& spec,
             fl["raft_C"] = r.prediction.raft_C;
             fl["warnings"] = static_cast<double>(r.prediction.warnings.size());
             Logger::instance().info("sweep_case_done", fl);
-        } catch (const std::exception&) {
-            Logger::instance().warn("sweep_case_failed",
-                                    {{"case", static_cast<double>(c)}});
+        } catch (const std::exception& e) {
+            Logger::instance().log(LogLevel::Warning, "sweep_case_failed",
+                                   {{"case", static_cast<double>(c)}}, {{"error", e.what()}});
         }
     }
 

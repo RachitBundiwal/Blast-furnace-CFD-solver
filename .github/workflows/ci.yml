@@ -12,7 +12,7 @@ permissions:
 jobs:
 
   # ---------------------------------------------------------------------------
-  # Build the C++ solver and run the test suite (272 tests + a smoke run)
+  # Build the C++ solver and run the test suite (276 tests + a smoke run)
   # ---------------------------------------------------------------------------
   build-test:
     name: Build and test (Linux, GCC)
@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Configure
         run: cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release
@@ -43,8 +45,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: TruffleHog
-        uses: trufflesecurity/trufflehog@main
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71   # v3.100.1
         with:
           path: ./
           # Diff-scan only for PRs; for pushes base/head are left empty so

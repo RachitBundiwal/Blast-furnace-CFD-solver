@@ -79,7 +79,7 @@ void CsrMatrix::assemble(const SparseBuilder& b) {
 
 void CsrMatrix::multiply(const std::vector<double>& x,
                          std::vector<double>& y) const {
-    y.assign(n_, 0.0);
+    y.resize(n_);
     for (int r = 0; r < n_; ++r) {
         double s = 0.0;
         for (int k = row_ptr_[r]; k < row_ptr_[r + 1]; ++k)
@@ -268,6 +268,35 @@ int bicgstab(const CsrMatrix& A, const std::vector<double>& b,
     return -max_iter;
 }
 
+// ILU(0)-preconditioned conjugate gradient, for symmetric positive definite A
+// (ILU(0) of a symmetric matrix is IC(0)): half the work of BiCGSTAB per
+// iteration.  Returns < 0 if A turns out not to be SPD or it does not converge.
+int pcg(const CsrMatrix& A, const std::vector<double>& b, std::vector<double>& x,
+        const Ilu0& M, double tol, int max_iter, double b_norm, double& final_res) {
+    const int n = A.n();
+    std::vector<double> r(n), z(n), p(n), q(n);
+    A.multiply(x, q);
+    for (int i = 0; i < n; ++i) r[i] = b[i] - q[i];
+    final_res = norm2(r) / b_norm;
+    if (final_res < tol) return 0;
+    M.apply(r, z); p = z;
+    double rz = dot(r, z);
+    for (int it = 1; it <= max_iter; ++it) {
+        A.multiply(p, q);
+        const double pq = dot(p, q);
+        if (!(pq > 0.0)) return -it;                     // not SPD
+        const double a = rz / pq;
+        for (int i = 0; i < n; ++i) { x[i] += a * p[i]; r[i] -= a * q[i]; }
+        final_res = norm2(r) / b_norm;
+        if (final_res < tol) return it;
+        M.apply(r, z);
+        const double rz1 = dot(r, z), beta = rz1 / rz;
+        rz = rz1;
+        for (int i = 0; i < n; ++i) p[i] = z[i] + beta * p[i];
+    }
+    return -max_iter;
+}
+
 // ILU(0)-preconditioned restarted GMRES.
 int gmres(const CsrMatrix& A, const std::vector<double>& b,
           std::vector<double>& x, const Ilu0& M,
@@ -391,6 +420,11 @@ LinearSolveStats solveLinearSystem(const CsrMatrix& A,
     const bool have_ilu = M.factorize(A);
 
     double res = 0.0;
+    if (opt.spd) {   // CG first; BiCGSTAB takes over if the system is not SPD after all
+        const int ic = pcg(A, b, x, M, opt.tol, opt.max_iter, b_norm, res);
+        if (ic >= 0 && finiteVec(x)) { st.method = "pcg_ilu0"; st.iterations = ic; st.residual = res; st.ok = true; return st; }
+        if (!finiteVec(x)) std::fill(x.begin(), x.end(), 0.0);
+    }
     int it = bicgstab(A, b, x, M, opt.tol, opt.max_iter, b_norm, res);
     if (it >= 0 && res < opt.tol * 10.0) {
         st.method = have_ilu ? "bicgstab_ilu0" : "bicgstab";

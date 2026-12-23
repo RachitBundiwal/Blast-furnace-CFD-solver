@@ -139,21 +139,9 @@ void velocityFromPressure(const Array2D& P, const Fields& f, const Mesh& mesh,
             u_r(i_face, j) = -dP / (std::max(dr, 1e-9) * K_r(i_face, j));
         }
     }
-    // Axis: symmetry
-    for (int j = 0; j < nz; ++j) u_r(0, j) = 0.0;
-
-    // Wall faces are impermeable...
-    for (int j = 0; j < nz; ++j) {
-        for (int i_face = 1; i_face <= nr; ++i_face) {
-            const int i_w = i_face - 1, i_e = i_face;
-            const bool west_active = (i_w < nr) && mesh.active(i_w, j);
-            const bool east_active = (i_e < nr) && mesh.active(i_e, j);
-            const bool is_wall_face = (i_face == nr && west_active)
-                                    || (west_active != east_active && i_face != nr);
-            if (is_wall_face) u_r(i_face, j) = 0.0;
-        }
-    }
-    // ... except at the tuyeres, where the mass flux is prescribed.
+    // The axis, the wall faces and the sealed hearth bottom keep the 0 they
+    // were filled with (only faces between two active cells are set above),
+    // except at the tuyeres, where the mass flux is prescribed.
     for (std::size_t k = 0; k < rw.face_indices.size(); ++k) {
         const int i_face = rw.face_indices[k].first;
         const int j = rw.face_indices[k].second;
@@ -175,9 +163,6 @@ void velocityFromPressure(const Array2D& P, const Fields& f, const Mesh& mesh,
                            - rho_f * G_ACC / K_z(i, j_face);
         }
     }
-
-    // Hearth bottom is sealed.
-    for (int i = 0; i < nr; ++i) u_z(i, 0) = 0.0;
 
     // Top face: a PRESSURE OUTLET, applied on the face rather than on the cell.
     //
@@ -363,6 +348,7 @@ MomentumResult solveMomentum(Fields& f, const Mesh& mesh, const Parameters& p,
         LinearSolveOptions opt;
         opt.tol = 1.0e-11;
         opt.max_iter = std::max(400, 4 * n / 10);
+        opt.spd = true;   // symmetric: every face transmissibility is shared by its two cells
         res.linear = solveLinearSystem(A, b, x, opt);
 
         Array2D P_new(nr, nz, 0.0);

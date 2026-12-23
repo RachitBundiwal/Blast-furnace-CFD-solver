@@ -1,5 +1,3 @@
-﻿
-
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 #  build.sh -- build bf2d without CMake, only when something has changed.
@@ -116,10 +114,11 @@ rm -f "$STAMP" "$OUT"/*.o
 if [ "$BUILD_TESTS" -eq 0 ]; then rm -f "$OUT/bf2d_tests" "$OUT/bf2d_tests.exe"; fi
 
 echo "==> compiling library (${OPT}) into $OUT/"
-for f in src/*.cpp; do
-  obj="$OUT/$(basename "${f%.cpp}").o"
-  $CXX $STD $OPT $WARN -Iinclude -c "$f" -o "$obj"
+pids=()
+for f in src/*.cpp; do   # one compiler per source file, side by side
+  $CXX $STD $OPT $WARN -Iinclude -c "$f" -o "$OUT/$(basename "${f%.cpp}").o" & pids+=($!)
 done
+for pid in "${pids[@]}"; do wait "$pid"; done   # set -e: a failed file stops the build
 
 echo "==> linking bf2d_run"
 $CXX $STD $OPT $WARN -Iinclude apps/main.cpp "$OUT"/*.o $LDFLAGS -o "$OUT/bf2d_run"

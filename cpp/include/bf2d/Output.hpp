@@ -15,6 +15,7 @@
 // -----------------------------------------------------------------------------
 #pragma once
 
+#include <fstream>
 #include <string>
 
 #include "bf2d/Fields.hpp"
@@ -41,6 +42,10 @@ void writeProfilesCsv(const std::string& path, const Fields& f, const Mesh& mesh
                       const Parameters& p);
 
 void writeHistoryCsv(const std::string& path, const SimulationResult& res);
+
+// Opens path for writing; throws if it cannot, and any later write failure
+// (disk full) throws too, so a missing output is never reported as written.
+std::ofstream openOutput(const std::string& path);
 
 // plots.html: residuals, monitors, axial and radial profiles and 2D maps on
 // one self-contained page; open it in any browser (Plots.cpp).

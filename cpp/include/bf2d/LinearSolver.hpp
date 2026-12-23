@@ -116,6 +116,7 @@ struct LinearSolveStats {
 
 struct LinearSolveOptions {
     double tol         = 1.0e-10;   // relative residual target
+    bool   spd         = false;     // symmetric positive definite: try CG first
     int    max_iter    = 1000;
     int    gmres_restart = 40;
     bool   verbose     = false;

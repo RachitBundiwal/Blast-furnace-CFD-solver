@@ -18,11 +18,11 @@ cpp_backup_*/
 *.docx
 
 # The earlier Python version, kept locally only
-bf2d/
-tests/
-*.py
-pyproject.toml
-requirements.txt
+/bf2d/
+/tests/
+/*.py
+/pyproject.toml
+/requirements.txt
 __pycache__/
 
 # Editor / OS
@@ -30,3 +30,6 @@ __pycache__/
 .claude/
 .DS_Store
 Thumbs.db
+
+# Reference papers
+*.pdf

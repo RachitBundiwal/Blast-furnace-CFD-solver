@@ -2,10 +2,14 @@
 
 #include <sys/stat.h>
 
+#include <array>
+#include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -23,149 +27,6 @@ namespace {
 const char          MAGIC[9]     = "BF2DCKPT";
 const char          END_MAGIC[9] = "END-BF2D";
 const std::uint32_t FORMAT_VERSION = 1;
-
-// ---------------------------------------------------------------------------
-// Every parameter, once.  Used for writing, reading and comparing, so the
-// three can never disagree about what a case is.
-// ---------------------------------------------------------------------------
-template <class P, class V>
-void visitParameters(P& p, V&& v) {
-    // Geometry
-    v("furnace_height", p.furnace_height);
-    v("hearth_radius", p.hearth_radius);
-    v("bosh_radius", p.bosh_radius);
-    v("belly_radius", p.belly_radius);
-    v("stack_top_radius", p.stack_top_radius);
-    v("hearth_height", p.hearth_height);
-    v("bosh_height", p.bosh_height);
-    v("belly_height", p.belly_height);
-    v("hearth_volume", p.hearth_volume);
-    // Mesh
-    v("nr", p.nr);
-    v("nz", p.nz);
-    v("mesh_stretch_r", p.mesh_stretch_r);
-    v("mesh_stretch_z", p.mesh_stretch_z);
-    // Blast
-    v("blast_rate_Nm3_min", p.blast_rate_Nm3_min);
-    v("blast_temperature", p.blast_temperature);
-    v("oxygen_enrichment", p.oxygen_enrichment);
-    v("blast_moisture_gpm3", p.blast_moisture_gpm3);
-    v("n_tuyeres", p.n_tuyeres);
-    v("tuyere_elevation", p.tuyere_elevation);
-    v("tuyere_penetration_fraction", p.tuyere_penetration_fraction);
-    v("tuyere_diameter", p.tuyere_diameter);
-    // Coal injection
-    v("pci_rate_kg_tHM", p.pci_rate_kg_tHM);
-    v("pci_carbon_mass_frac", p.pci_carbon_mass_frac);
-    v("pci_hydrogen_mass_frac", p.pci_hydrogen_mass_frac);
-    v("pci_ash_mass_frac", p.pci_ash_mass_frac);
-    v("pci_moisture_frac", p.pci_moisture_frac);
-    v("pci_temperature", p.pci_temperature);
-    v("pci_burnout", p.pci_burnout);
-    v("pci_hf_per_molC", p.pci_hf_per_molC);
-    // Charge
-    v("coke_rate_kg_s", p.coke_rate_kg_s);
-    v("ore_rate_kg_s", p.ore_rate_kg_s);
-    v("flux_rate_kg_s", p.flux_rate_kg_s);
-    v("burden_inlet_temperature", p.burden_inlet_temperature);
-    v("top_pressure", p.top_pressure);
-    // Burden chemistry
-    v("ore_fe_content_mass", p.ore_fe_content_mass);
-    v("ore_feo_fraction", p.ore_feo_fraction);
-    v("coke_fixed_carbon", p.coke_fixed_carbon);
-    v("coke_ash_fraction", p.coke_ash_fraction);
-    v("flux_cao_fraction", p.flux_cao_fraction);
-    v("flux_mgo_fraction", p.flux_mgo_fraction);
-    v("flux_co2_fraction", p.flux_co2_fraction);
-    v("ore_moisture_fraction", p.ore_moisture_fraction);
-    v("gangue_sio2_fraction", p.gangue_sio2_fraction);
-    v("gangue_al2o3_fraction", p.gangue_al2o3_fraction);
-    v("ore_sulphur_ppm", p.ore_sulphur_ppm);
-    v("ore_manganese_fraction", p.ore_manganese_fraction); v("manganese_yield", p.manganese_yield); v("ore_phosphorus_fraction", p.ore_phosphorus_fraction);
-    v("coke_sulphur_mass", p.coke_sulphur_mass);
-    // Burden distribution
-    v("oc_ratio_center", p.oc_ratio_center);
-    v("oc_ratio_wall", p.oc_ratio_wall);
-    v("oc_profile_power", p.oc_profile_power);
-    v("central_coke_fraction", p.central_coke_fraction);
-    // Bed
-    v("coke_diameter", p.coke_diameter);
-    v("ore_diameter", p.ore_diameter);
-    v("void_fraction", p.void_fraction);
-    v("ore_particle_porosity", p.ore_particle_porosity);
-    v("layered_burden", p.layered_burden);
-    v("ore_shape_factor", p.ore_shape_factor);
-    v("coke_shape_factor", p.coke_shape_factor);
-    v("ore_size_harmonic_ratio", p.ore_size_harmonic_ratio);
-    v("ore_layer_voidage", p.ore_layer_voidage);
-    v("coke_layer_voidage", p.coke_layer_voidage);
-    v("coke_size_at_tuyere", p.coke_size_at_tuyere);
-    v("ore_particle_tortuosity", p.ore_particle_tortuosity);
-    v("coke_internal_surface_m2_g", p.coke_internal_surface_m2_g);
-    v("wustite_dense_shell_factor", p.wustite_dense_shell_factor);
-    // Wall
-    v("lining_thickness", p.lining_thickness);
-    v("lining_conductivity", p.lining_conductivity);
-    v("stave_water_temperature", p.stave_water_temperature);
-    v("stave_h_water", p.stave_h_water);
-    v("bed_wall_h_contact", p.bed_wall_h_contact);
-    v("wall_heat_loss_W_m2", p.wall_heat_loss_W_m2);
-    v("use_series_wall_model", p.use_series_wall_model);
-    // Cohesive zone
-    v("softening_temperature", p.softening_temperature);
-    v("melting_temperature", p.melting_temperature);
-    v("liquidus_metallization_shift", p.liquidus_metallization_shift);
-    v("solidus_metallization_shift", p.solidus_metallization_shift);
-    v("cz_porosity_min", p.cz_porosity_min);
-    v("cz_porosity_coke_window", p.cz_porosity_coke_window);
-    // Hearth and deadman
-    v("deadman_voidage", p.deadman_voidage);
-    v("deadman_static_holdup", p.deadman_static_holdup);
-    v("deadman_radius_fraction", p.deadman_radius_fraction);
-    v("deadman_top_fraction", p.deadman_top_fraction);
-    v("deadman_height_m", p.deadman_height_m);
-    v("hot_metal_target_temperature", p.hot_metal_target_temperature);
-    v("hearth_feo_reduction", p.hearth_feo_reduction);
-    v("hearth_heat_loss_W", p.hearth_heat_loss_W);
-    // Gas exit
-    v("gas_exit_r_min", p.gas_exit_r_min);
-    v("gas_exit_r_max", p.gas_exit_r_max);
-    // Numerics
-    v("dt", p.dt);
-    v("max_outer_iter", p.max_outer_iter);
-    v("momentum_relaxation", p.momentum_relaxation);
-    v("pressure_relaxation", p.pressure_relaxation);
-    v("energy_relaxation", p.energy_relaxation);
-    v("species_relaxation", p.species_relaxation);
-    v("solid_relaxation", p.solid_relaxation);
-    v("convergence_rms", p.convergence_rms);
-    v("energy_transient_tol", p.energy_transient_tol);
-    v("energy_drift_tol_K", p.energy_drift_tol_K);
-    v("liquid_drift_tol_K", p.liquid_drift_tol_K);
-    v("energy_balance_tol_pct", p.energy_balance_tol_pct);
-    v("pressure_drift_pct", p.pressure_drift_pct);
-    v("energy_pseudo_dt", p.energy_pseudo_dt);
-    v("n_darcy_inner", p.n_darcy_inner);
-    v("tvd_blend", p.tvd_blend);
-    v("use_tvd", p.use_tvd);
-    v("persist_solid_inventory", p.persist_solid_inventory);
-    v("persist_coke_inventory", p.persist_coke_inventory);
-    v("deadman_velocity_factor", p.deadman_velocity_factor);
-    v("descent_flux_energy", p.descent_flux_energy);
-    v("hearth_structure", p.hearth_structure);
-    v("burden_follows_wall", p.burden_follows_wall);
-    v("liquid_stream", p.liquid_stream);
-    v("liquid_bed_htc", p.liquid_bed_htc);
-    v("liquid_hearth_htc", p.liquid_hearth_htc);
-    v("solid_velocity_relaxation", p.solid_velocity_relaxation);
-    v("production_from_blast", p.production_from_blast);
-    // Diagnostics and output
-    v("log_every", p.log_every);
-    v("output_dir", p.output_dir);
-    v("case_name", p.case_name);
-    v("write_vtk", p.write_vtk);
-    v("write_csv", p.write_csv);
-}
 
 // Keys that steer the run but do not change the operating point.
 const char* const RUN_CONTROL_KEYS[] = {
@@ -188,7 +49,9 @@ struct TextWriter {
         kv.push_back(std::make_pair(std::string(k), std::string(x ? "true" : "false")));
     }
     void operator()(const char* k, const std::string& x) {
-        kv.push_back(std::make_pair(std::string(k), x));
+        std::string y = x;   // a line break would start a new key = value line
+        for (char& c : y) if (c == '\n' || c == '\r') c = ' ';
+        kv.push_back(std::make_pair(std::string(k), y));
     }
 };
 
@@ -206,7 +69,7 @@ struct TextReader {
 
     bool take(const char* k, std::string& out) {
         std::map<std::string, std::string>::const_iterator it = kv.find(k);
-        if (it == kv.end()) return false;
+        if (it == kv.end()) return false; 
         used.insert(k);
         out = it->second;
         return true;
@@ -219,15 +82,15 @@ struct TextReader {
         if (!take(k, s)) return;
         char* end = 0;
         const double v = std::strtod(s.c_str(), &end);
-        if (end == s.c_str() || *end != '\0') { bad(k, s); return; }
+        if (end == s.c_str() || *end != '\0' || !std::isfinite(v)) { bad(k, s); return; }
         x = v;
     }
     void operator()(const char* k, int& x) {
         std::string s;
         if (!take(k, s)) return;
         char* end = 0;
-        const long v = std::strtol(s.c_str(), &end, 10);
-        if (end == s.c_str() || *end != '\0') { bad(k, s); return; }
+        const long long v = std::strtoll(s.c_str(), &end, 10);
+        if (end == s.c_str() || *end != '\0' || v < INT_MIN || v > INT_MAX) { bad(k, s); return; }
         x = static_cast<int>(v);
     }
     void operator()(const char* k, bool& x) {
@@ -374,7 +237,8 @@ public:
         std::int32_t nr = 0, nz = 0;
         pod(nr);
         pod(nz);
-        if (nr < 0 || nz < 0 || static_cast<long long>(nr) * nz > 100000000LL)
+        if (nr < 0 || nz < 0 || static_cast<long long>(nr) * nz > 100000000LL
+            || (g.size() > 0 && (nr != g.nr() || nz != g.nz())))   // pre-sized: must match
             fail("corrupt size for array '" + name + "'");
         g.resize(nr, nz);
         if (g.size() > 0) {
@@ -392,6 +256,13 @@ std::map<std::string, std::string> parameterMap(const Parameters& p) {
     TextWriter w;
     visitParameters(p, w);
     return std::map<std::string, std::string>(w.kv.begin(), w.kv.end());
+}
+
+// The loop scalars, in file order (last_rescale follows them as a double).
+template <class S> auto scalarSlots(S& s) {
+    return std::array<decltype(&s.wall_loss_W), 11>{&s.omega_momentum, &s.omega_energy, &s.omega_species,
+        &s.omega_solid, &s.hot_metal_estimate_kg_s, &s.wall_loss_W, &s.T_coke_tuyere, &s.comb_T_num,
+        &s.comb_T_den, &s.wall_clock_s, &s.hm_carbon_frac};
 }
 
 bool isDirectory(const std::string& path) {
@@ -492,11 +363,8 @@ void saveCheckpoint(const std::string& path, const Parameters& p,
         w.pod(static_cast<std::int32_t>(s.nz));
         w("active", s.active);
 
-        const double scalars[12] = {
-            s.omega_momentum, s.omega_energy, s.omega_species, s.omega_solid,
-            s.hot_metal_estimate_kg_s, s.wall_loss_W, s.T_coke_tuyere,
-            s.comb_T_num, s.comb_T_den, s.wall_clock_s, s.hm_carbon_frac, static_cast<double>(s.last_rescale)};
-        for (int q = 0; q < 12; ++q) w.pod(scalars[q]);
+        for (const double* x : scalarSlots(s)) w.pod(*x);
+        w.pod(static_cast<double>(s.last_rescale));
         w("comb_applied", s.comb_applied);
 
         visitFieldArrays(s.fields, w);
@@ -514,9 +382,9 @@ void saveCheckpoint(const std::string& path, const Parameters& p,
     }
     // Replace the old file only once the new one is complete, so an
     // interrupted save never destroys the last good checkpoint.
-    std::remove(path.c_str());
-    if (std::rename(tmp.c_str(), path.c_str()) != 0)
-        throw std::runtime_error("cannot rename '" + tmp + "' to '" + path + "'");
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) throw std::runtime_error("cannot rename '" + tmp + "' to '" + path + "': " + ec.message());
 }
 
 void saveCheckpoint(const std::string& path, const Simulation& sim) {
@@ -551,32 +419,23 @@ Checkpoint loadCheckpoint(const std::string& path) {
     if (nr <= 0 || nz <= 0 || nr > 100000 || nz > 100000) r.fail("corrupt mesh size");
     s.nr = nr;
     s.nz = nz;
+    s.active.resize(nr, nz);
     r("active", s.active);
-    if (s.active.nr() != nr || s.active.nz() != nz) r.fail("mesh mask size mismatch");
 
-    double scalars[12];
-    for (int q = 0; q < 12; ++q) r.pod(scalars[q]);
-    s.omega_momentum = scalars[0];
-    s.omega_energy   = scalars[1];
-    s.omega_species  = scalars[2];
-    s.omega_solid    = scalars[3];
-    s.hot_metal_estimate_kg_s = scalars[4];
-    s.wall_loss_W   = scalars[5];
-    s.T_coke_tuyere = scalars[6];
-    s.comb_T_num    = scalars[7];
-    s.comb_T_den    = scalars[8];
-    s.wall_clock_s  = scalars[9];
-    s.hm_carbon_frac = scalars[10] > 0.0 ? scalars[10] : 0.047;   // 0 in files from before it was kept
-    s.last_rescale = static_cast<int>(scalars[11]);
+    for (double* x : scalarSlots(s)) r.pod(*x);
+    if (!(s.hm_carbon_frac > 0.0)) s.hm_carbon_frac = 0.047;   // 0 in files from before it was kept
+    double last = 0.0;
+    r.pod(last);
+    s.last_rescale = std::fabs(last) < 1e9 ? static_cast<int>(last) : 0;
     r("comb_applied", s.comb_applied);
+    if (s.comb_applied.size() > 0 && (s.comb_applied.nr() != nr || s.comb_applied.nz() != nz))
+        r.fail("comb_applied does not match the mesh");
 
     s.fields.allocate(nr, nz);
     visitFieldArrays(s.fields, r);
     std::uint8_t valid = 0;
     r.pod(valid);
     s.fields.c_solid_valid = valid != 0;
-    if (s.fields.T_g.nr() != nr || s.fields.T_g.nz() != nz)
-        r.fail("field size does not match the mesh");
 
     std::uint64_t n = 0;
     r.pod(n);

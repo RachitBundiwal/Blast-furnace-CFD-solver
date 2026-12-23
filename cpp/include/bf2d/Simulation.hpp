@@ -42,6 +42,9 @@ struct SimulationResult {
     // Stopped on request (Ctrl+C or a pause file) at the end of a complete
     // iteration; the state can be saved and continued (Checkpoint.hpp).
     bool   paused         = false;
+    // A step threw or a field went non-finite: no solution, and no checkpoint
+    // is written over the last good one.
+    bool   failed         = false;
     int    iterations     = 0;      // all iterations of the case, every session
     double worst_residual = 0.0;
     double wall_clock_s   = 0.0;    // solver time of the case, every session
@@ -59,7 +62,7 @@ struct SimulationState {
     Mask2D active;                  // the mesh the fields belong to
     Fields fields;
     ResidualHistory history;
-    double omega_momentum = 0.5, omega_energy = 0.5;
+    double omega_momentum = 0.5, omega_energy = 0.5;   // omega_momentum: unused, keeps the file layout
     double omega_species  = 0.7, omega_solid  = 0.4;
     double hot_metal_estimate_kg_s = 25.0;
     double wall_loss_W   = 0.0;
@@ -153,7 +156,6 @@ private:
     Mask2D     gas_exit_;
     ResidualHistory history_;
 
-    double omega_momentum_ = 0.5;
     double omega_energy_   = 0.5;
     double omega_species_  = 0.7;
     double omega_solid_    = 0.4;

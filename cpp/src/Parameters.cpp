@@ -1,7 +1,9 @@
 #include "bf2d/Parameters.hpp"
 
+#include <algorithm>
 #include <cmath>
-#include <sstream>
+#include <string>
+#include <type_traits>
 
 #include "bf2d/Constants.hpp"
 #include "bf2d/Thermo.hpp"
@@ -14,34 +16,20 @@ void check(bool cond, const std::string& msg) {
     if (!cond) throw ParameterValidationError(msg);
 }
 
-void checkFinite(double v, const char* name) {
-    if (!std::isfinite(v)) {
-        std::ostringstream os;
-        os << name << " must be finite (got " << v << ")";
-        throw ParameterValidationError(os.str());
-    }
-}
 
 }  // namespace
 
 void Parameters::validate() const {
     // ---- Reject NaN / Inf on every numeric field (fuzzing defence) --------
-    checkFinite(furnace_height, "furnace_height");
-    checkFinite(hearth_radius, "hearth_radius");
-    checkFinite(bosh_radius, "bosh_radius");
-    checkFinite(belly_radius, "belly_radius");
-    checkFinite(stack_top_radius, "stack_top_radius");
-    checkFinite(blast_rate_Nm3_min, "blast_rate_Nm3_min");
-    checkFinite(blast_temperature, "blast_temperature");
-    checkFinite(oxygen_enrichment, "oxygen_enrichment");
-    checkFinite(top_pressure, "top_pressure");
-    checkFinite(coke_rate_kg_s, "coke_rate_kg_s");
-    checkFinite(ore_rate_kg_s, "ore_rate_kg_s");
-    checkFinite(flux_rate_kg_s, "flux_rate_kg_s");
-    checkFinite(dt, "dt");
+    visitParameters(*this, [](const char* k, const auto& v) {
+        if constexpr (std::is_same<std::decay_t<decltype(v)>, double>::value)
+            check(std::isfinite(v), std::string(k) + " must be finite");
+    });
 
     // ---- Geometry ---------------------------------------------------------
     check(furnace_height > 5.0, "furnace_height must be > 5 m");
+    check(stack_top_radius > 0.5 && bosh_height >= 0.0 && belly_height >= 0.0,
+          "stack_top_radius must be > 0.5 m, bosh and belly heights >= 0");
     check(hearth_radius > 0.5, "hearth_radius must be > 0.5 m");
     check(bosh_radius >= hearth_radius,
           "bosh_radius must be >= hearth_radius");
@@ -160,9 +148,8 @@ void Parameters::validate() const {
     check(max_outer_iter >= 1, "max_outer_iter must be >= 1");
     check(n_darcy_inner >= 1 && n_darcy_inner <= 50,
           "n_darcy_inner must be in [1, 50]");
-    const double rels[5] = {momentum_relaxation, pressure_relaxation,
-                            energy_relaxation, species_relaxation,
-                            solid_relaxation};
+    const double rels[4] = {pressure_relaxation, energy_relaxation,
+                            species_relaxation, solid_relaxation};
     for (double rel : rels)
         check(rel >= 0.05 && rel <= 1.0,
               "relaxation factor out of range [0.05, 1.0]");
@@ -170,6 +157,25 @@ void Parameters::validate() const {
     check(tvd_blend >= 0.0 && tvd_blend <= 1.0,
           "tvd_blend must be in [0, 1]");
     check(log_every >= 1, "log_every must be >= 1");
+    check(std::min({ore_layer_voidage, coke_layer_voidage, deadman_voidage}) > 0.05
+          && std::max({ore_layer_voidage, coke_layer_voidage, deadman_voidage}) < 0.9,
+          "layer and deadman voidages must be in (0.05, 0.9)");
+    check(std::min({ore_shape_factor, coke_shape_factor, coke_size_at_tuyere}) > 0.1
+          && std::max({ore_shape_factor, coke_shape_factor, coke_size_at_tuyere}) <= 1.0,
+          "shape factors and coke_size_at_tuyere must be in (0.1, 1]");
+    check(deadman_radius_fraction > 0.0 && deadman_radius_fraction < 1.0,
+          "deadman_radius_fraction must be in (0, 1)");
+    check(std::min({gangue_sio2_fraction, gangue_al2o3_fraction, ore_moisture_fraction,
+                    pci_hydrogen_mass_frac, pci_ash_mass_frac}) >= 0.0
+          && gangue_sio2_fraction + gangue_al2o3_fraction <= 1.0,
+          "analysis shares must be >= 0, with SiO2 + Al2O3 <= 1");
+    check(lining_thickness > 0.0 && lining_conductivity > 0.0 && stave_h_water > 0.0
+          && bed_wall_h_contact > 0.0, "wall construction values must be > 0");
+    check(burden_inlet_temperature > 250.0 && burden_inlet_temperature < 800.0,
+          "burden_inlet_temperature must be in (250, 800) K");
+    check(energy_balance_tol_pct > 0.0 && energy_transient_tol > 0.0,
+          "energy_balance_tol_pct and energy_transient_tol must be > 0");
+    check(gas_exit_r_max > gas_exit_r_min, "gas_exit_r_max must exceed gas_exit_r_min");
     check(std::isfinite(liquid_hearth_htc) && liquid_hearth_htc >= 0.0,
           "liquid_hearth_htc must be finite and non-negative");
     check(std::isfinite(liquid_bed_htc) && liquid_bed_htc >= 0.0,

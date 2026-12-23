@@ -525,73 +525,56 @@ SpeciesResult solveGasSpecies(Fields& f, const Mesh& mesh, const Parameters& p,
     }
 
     std::vector<double> b(n, 0.0), x(n, 0.0);
+    // The coefficients do not depend on the species: assemble once, keeping
+    // each cell's transient, unrelaxed diagonal and tuyere inflow for the RHS.
+    std::vector<double> a_tv(n, 0.0), aPv(n, 0.0), a_in(n, 0.0);
+    SparseBuilder A_b(n, 5 * n);
+    for (int j = 0; j < nz; ++j) {
+        for (int i = 0; i < nr; ++i) {
+            const int row = idx(i, j, nr);
+            if (!mesh.active(i, j)) { A_b.add(row, row, 1.0); continue; }
+            const double V = mesh.vol(i, j);
+            const double A_n = mesh.area_z(i, j + 1);
+            const double A_s = mesh.area_z(i, j);
+            const double A_e = mesh.area_r(i + 1, j);
+            const double A_w = mesh.area_r(i, j);
+            const double F_n = faceAvgZ(f.rho_g, mesh.active, i, j + 1, nz) * f.u_z(i, j + 1) * A_n;
+            const double F_s = faceAvgZ(f.rho_g, mesh.active, i, j,     nz) * f.u_z(i, j)     * A_s;
+            const double F_e = faceAvgR(f.rho_g, mesh.active, i + 1, j, nr) * f.u_r(i + 1, j) * A_e;
+            const double F_w = faceAvgR(f.rho_g, mesh.active, i,     j, nr) * f.u_r(i,     j) * A_w;
+            double aN = std::max(-F_n, 0.0);
+            const double aS = std::max( F_s, 0.0);
+            const double aE = std::max(-F_e, 0.0);
+            const double aW = std::max( F_w, 0.0);
+            // Top row: the uptake ring is an outflow; the sealed stockline has
+            // u_z = 0 from the momentum solver, so F_n vanishes there anyway.
+            if (j == nz - 1) aN = 0.0;
+            const double a_t = f.eps(i, j) * f.rho_g(i, j) * V / std::max(dt, 1e-6);
+            double aP = aN + aS + aE + aW + a_t;
+            // Consistency with continuity when reactions create gas mass.
+            const double net_out = (F_e - F_w) + (F_n - F_s);
+            if (net_out > 0.0) aP += net_out;
+            a_tv[row] = a_t; aPv[row] = aP;
+            // Blast entering through a tuyere face: aE already holds the inlet
+            // mass flow, so only the composition it carries goes to the RHS.
+            if (tuyere_set.count(std::make_pair(i + 1, j))) a_in[row] = aE;
+            A_b.add(row, row, aP / omega);
+            if (j < nz - 1 && mesh.active(i, j + 1)) A_b.add(row, idx(i, j + 1, nr), -aN);
+            if (j > 0      && mesh.active(i, j - 1)) A_b.add(row, idx(i, j - 1, nr), -aS);
+            if (i < nr - 1 && mesh.active(i + 1, j)) A_b.add(row, idx(i + 1, j, nr), -aE);
+            if (i > 0      && mesh.active(i - 1, j)) A_b.add(row, idx(i - 1, j, nr), -aW);
+        }
+    }
+    const CsrMatrix A(A_b);
 
     for (int k = 0; k < NGAS_TRANSPORT; ++k) {
-        SparseBuilder A_b(n, 5 * n);
-        std::fill(b.begin(), b.end(), 0.0);
-
-        for (int j = 0; j < nz; ++j) {
+        for (int j = 0; j < nz; ++j)
             for (int i = 0; i < nr; ++i) {
                 const int row = idx(i, j, nr);
-                if (!mesh.active(i, j)) {
-                    A_b.add(row, row, 1.0);
-                    b[row] = Y[k](i, j);
-                    continue;
-                }
-
-                const double V = mesh.vol(i, j);
-                const double A_n = mesh.area_z(i, j + 1);
-                const double A_s = mesh.area_z(i, j);
-                const double A_e = mesh.area_r(i + 1, j);
-                const double A_w = mesh.area_r(i, j);
-
-                const double F_n = faceAvgZ(f.rho_g, mesh.active, i, j + 1, nz) * f.u_z(i, j + 1) * A_n;
-                const double F_s = faceAvgZ(f.rho_g, mesh.active, i, j,     nz) * f.u_z(i, j)     * A_s;
-                const double F_e = faceAvgR(f.rho_g, mesh.active, i + 1, j, nr) * f.u_r(i + 1, j) * A_e;
-                const double F_w = faceAvgR(f.rho_g, mesh.active, i,     j, nr) * f.u_r(i,     j) * A_w;
-
-                double aN = std::max(-F_n, 0.0);
-                const double aS = std::max( F_s, 0.0);
-                const double aE = std::max(-F_e, 0.0);
-                const double aW = std::max( F_w, 0.0);
-
-                // Top row: the uptake ring is an outflow, so nothing flows
-                // back in from above.  Outside the ring the stockline is sealed
-                // and the momentum solver has already set u_z there to zero, so
-                // F_n vanishes on its own and no extra treatment is needed.
-                if (j == nz - 1) aN = 0.0;
-
-                const double a_t = f.eps(i, j) * f.rho_g(i, j) * V
-                                 / std::max(dt, 1e-6);
-
-                double aP = aN + aS + aE + aW + a_t;
-                // Consistency with continuity when reactions create gas mass.
-                const double net_out = (F_e - F_w) + (F_n - F_s);
-                if (net_out > 0.0) aP += net_out;
-
-                double rhs = a_t * Y[k](i, j) + f.src_gas[k](i, j) * MW_GAS[k] * V;
-
-                // Blast entering through a tuyere face brings its own species.
-                // As in the energy equation, aE already holds the inlet mass
-                // flow, so only the composition it carries goes to the
-                // right-hand side; the diagonal must not be charged twice.
-                if (tuyere_set.find(std::make_pair(i + 1, j)) != tuyere_set.end())
-                    rhs += aE * Y_bosh[k];
-
-                const double aP_rel = aP / omega;
-                A_b.add(row, row, aP_rel);
-                rhs += (1.0 - omega) / omega * aP * Y[k](i, j);
-
-                if (j < nz - 1 && mesh.active(i, j + 1)) A_b.add(row, idx(i, j + 1, nr), -aN);
-                if (j > 0      && mesh.active(i, j - 1)) A_b.add(row, idx(i, j - 1, nr), -aS);
-                if (i < nr - 1 && mesh.active(i + 1, j)) A_b.add(row, idx(i + 1, j, nr), -aE);
-                if (i > 0      && mesh.active(i - 1, j)) A_b.add(row, idx(i - 1, j, nr), -aW);
-
-                b[row] = rhs;
+                b[row] = !mesh.active(i, j) ? Y[k](i, j)
+                       : a_tv[row] * Y[k](i, j) + f.src_gas[k](i, j) * MW_GAS[k] * mesh.vol(i, j)
+                         + a_in[row] * Y_bosh[k] + (1.0 - omega) / omega * aPv[row] * Y[k](i, j);
             }
-        }
-
-        CsrMatrix A(A_b);
 
         for (int j = 0; j < nz; ++j)
             for (int i = 0; i < nr; ++i) x[idx(i, j, nr)] = Y[k](i, j);

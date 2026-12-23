@@ -9,6 +9,8 @@
 //  Every operating parameter that a plant would actually change is exposed as a
 //  flag.  Running with no flags reproduces the reference industrial case.
 // -----------------------------------------------------------------------------
+#include <algorithm>
+#include <climits>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -172,15 +174,15 @@ bool needValue(int argc, int i, const char* flag) {
 double toDouble(const char* s, bool& ok) {
     char* end = 0;
     const double v = std::strtod(s, &end);
-    ok = (end != s && *end == '\0');
+    ok = (end != s && *end == '\0' && std::isfinite(v));
     return v;
 }
 
 int toInt(const char* s, bool& ok) {
     char* end = 0;
-    const long v = std::strtol(s, &end, 10);
-    ok = (end != s && *end == '\0');
-    return static_cast<int>(v);
+    const long long v = std::strtoll(s, &end, 10);
+    ok = (end != s && *end == '\0' && v >= INT_MIN && v <= INT_MAX);
+    return ok ? static_cast<int>(v) : 0;
 }
 
 std::string joinPath(const std::string& dir, const std::string& file) {
@@ -228,6 +230,9 @@ int main(int argc, char** argv) {
             return 2;
         }
         p = ck.params;
+        const std::string cp = checkpointPath(resume_arg);   // not the folder name stored inside the file
+        const std::size_t sl = cp.find_last_of("/\\");
+        p.output_dir = (sl == std::string::npos) ? "." : cp.substr(0, sl);
         for (std::size_t q = 0; q < ck.unknown_keys.size(); ++q)
             std::cerr << "WARNING: the checkpoint carries a parameter this build "
                          "does not know, ignored: " << ck.unknown_keys[q] << "\n";
@@ -312,7 +317,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-checkpoint") { write_checkpoint = false; }
         else if (a == "--production-from-blast") { p.production_from_blast = true; }
         else if (a == "--fixed-charge")  { p.production_from_blast = false; }
-        else if (a == "--params")        { ++i; }   // applied above
+        else if (a == "--params")        { if (!needValue(argc, i, "--params")) return 2; ++i; }   // applied above
         else if (a == "--write-params")  { if (!needValue(argc, i, "--write-params")) return 2; write_params = argv[++i]; }
         else if (a == "--output")        { if (!needValue(argc, i, "--output")) return 2; p.output_dir = argv[++i]; }
         else if (a == "--case")          { if (!needValue(argc, i, "--case")) return 2; p.case_name = argv[++i]; }
@@ -408,7 +413,7 @@ int main(int argc, char** argv) {
         continue_run = changed.empty() && !close_carbon && !close_thermal;
         const int done = static_cast<int>(ck.state.history.size());
         if (continue_run) {
-            if (extra_iter > 0) p.max_outer_iter = done + extra_iter;
+            if (extra_iter > 0) p.max_outer_iter = done + std::min(extra_iter, INT_MAX - done);
             if (p.max_outer_iter <= done) {
                 std::cerr << "ERROR: the saved run has already done " << done
                           << " iterations, its limit; continue it with "
@@ -419,6 +424,7 @@ int main(int argc, char** argv) {
             p.max_outer_iter = extra_iter;
         }
         try {
+            ck.params.validate();
             const Mesh saved_mesh = buildMesh(ck.params);   // another mesh: remapped (warm start)
             start.reset(new Simulation(p, ck.state, continue_run, &saved_mesh));
         } catch (const std::exception& e) {
@@ -528,7 +534,7 @@ int main(int argc, char** argv) {
         // The final state, whatever ended the run: a paused run continues
         // from it, and a finished one can be taken further or warm-start a
         // neighbouring operating point.
-        if (write_checkpoint) {
+        if (write_checkpoint && !res.failed) {   // never over the last good state
             try {
                 saveCheckpoint(ck_path, sim);
             } catch (const std::exception& e) {
@@ -583,6 +589,7 @@ int main(int argc, char** argv) {
     // A non-converged run is reported as such in the exit status so that a
     // batch of cases can be screened without parsing the output; a paused one
     // has its own status.
+    if (res.failed) { std::cerr << "ERROR: the solve failed (see the log); the checkpoint was not overwritten\n"; return 1; }
     if (res.paused) return 5;
     return res.converged ? 0 : 4;
 }

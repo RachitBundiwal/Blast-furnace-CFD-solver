@@ -44,29 +44,39 @@ double speciesViscosity(int sp, double T) {
          * (s.T_ref + s.S) / (Ts + s.S);
 }
 
-double gasViscosity(const double* x, double T) {
-    // Wilke's semi-empirical mixing rule:
-    //   mu_mix = sum_i  x_i mu_i / sum_j x_j phi_ij
-    //   phi_ij = [1 + sqrt(mu_i/mu_j) (M_j/M_i)^(1/4)]^2 / sqrt(8 (1 + M_i/M_j))
-    double mu_sp[NGAS];
-    for (int k = 0; k < NGAS; ++k) mu_sp[k] = speciesViscosity(k, T);
-
-    double mu_mix = 0.0;
+namespace {
+// Wilke phi_ij = [1 + sqrt(mu_i/mu_j) (M_j/M_i)^(1/4)]^2 / sqrt(8 (1 + M_i/M_j)):
+// the molar-mass parts are constants, so they are tabulated once.
+struct WilkeTable { double mr4[NGAS][NGAS], den[NGAS][NGAS]; };
+const WilkeTable WILKE = [] {
+    WilkeTable w;
+    for (int i = 0; i < NGAS; ++i) for (int j = 0; j < NGAS; ++j) {
+        w.mr4[i][j] = std::pow(MW_GAS[j] / MW_GAS[i], 0.25);
+        w.den[i][j] = std::sqrt(8.0 * (1.0 + MW_GAS[i] / MW_GAS[j]));
+    }
+    return w;
+}();
+// sum_j x_j phi_ij for every species present, and the species viscosities.
+void wilkeDenoms(const double* x, double T, double* mu_sp, double* denom) {
+    for (int k = 0; k < NGAS; ++k) mu_sp[k] = (x[k] > EPS_MOLE) ? speciesViscosity(k, T) : 0.0;
     for (int i = 0; i < NGAS; ++i) {
+        denom[i] = 0.0;
         if (x[i] <= EPS_MOLE) continue;
-        double denom = 0.0;
         for (int j = 0; j < NGAS; ++j) {
             if (x[j] <= EPS_MOLE) continue;
-            if (i == j) { denom += x[j]; continue; }
-            const double Mr = MW_GAS[j] / MW_GAS[i];
-            const double num = 1.0 + std::sqrt(mu_sp[i] / mu_sp[j])
-                             * std::pow(Mr, 0.25);
-            const double phi = num * num
-                             / std::sqrt(8.0 * (1.0 + MW_GAS[i] / MW_GAS[j]));
-            denom += x[j] * phi;
+            if (i == j) { denom[i] += x[j]; continue; }
+            const double num = 1.0 + std::sqrt(mu_sp[i] / mu_sp[j]) * WILKE.mr4[i][j];
+            denom[i] += x[j] * (num * num / WILKE.den[i][j]);
         }
-        if (denom > TINY) mu_mix += x[i] * mu_sp[i] / denom;
     }
+}
+}  // namespace
+
+double gasViscosity(const double* x, double T) {
+    double mu_sp[NGAS], denom[NGAS], mu_mix = 0.0;
+    wilkeDenoms(x, T, mu_sp, denom);
+    for (int i = 0; i < NGAS; ++i)
+        if (x[i] > EPS_MOLE && denom[i] > TINY) mu_mix += x[i] * mu_sp[i] / denom[i];
     return clampd(mu_mix, 5.0e-6, 2.0e-4);
 }
 
@@ -82,27 +92,10 @@ double speciesConductivity(int sp, double T) {
 
 double gasConductivity(const double* x, double T) {
     // Mason-Saxena / Wassiljewa mixing, using the same phi_ij as Wilke.
-    double k_sp[NGAS], mu_sp[NGAS];
-    for (int k = 0; k < NGAS; ++k) {
-        mu_sp[k] = speciesViscosity(k, T);
-        k_sp[k]  = speciesConductivity(k, T);
-    }
-    double k_mix = 0.0;
-    for (int i = 0; i < NGAS; ++i) {
-        if (x[i] <= EPS_MOLE) continue;
-        double denom = 0.0;
-        for (int j = 0; j < NGAS; ++j) {
-            if (x[j] <= EPS_MOLE) continue;
-            if (i == j) { denom += x[j]; continue; }
-            const double Mr = MW_GAS[j] / MW_GAS[i];
-            const double num = 1.0 + std::sqrt(mu_sp[i] / mu_sp[j])
-                             * std::pow(Mr, 0.25);
-            const double phi = num * num
-                             / std::sqrt(8.0 * (1.0 + MW_GAS[i] / MW_GAS[j]));
-            denom += x[j] * phi;
-        }
-        if (denom > TINY) k_mix += x[i] * k_sp[i] / denom;
-    }
+    double mu_sp[NGAS], denom[NGAS], k_mix = 0.0;
+    wilkeDenoms(x, T, mu_sp, denom);
+    for (int i = 0; i < NGAS; ++i)
+        if (x[i] > EPS_MOLE && denom[i] > TINY) k_mix += x[i] * speciesConductivity(i, T) / denom[i];
     return clampd(k_mix, 0.005, 1.0);
 }
 
@@ -119,6 +112,8 @@ double sauterDiameter(const double* f_solid, double dp_coke, double dp_ore) {
     const double f_gang = std::max(f_solid[Gangue], 0.0);
 
     // Gangue travels with the ore, so it shares the ore particle size.
+    // Known (code audit, B5): mass weights count the dense ore ~3.6x (20.5 mm
+    // where the volume-weighted mean is 25 mm); fix with the plant calibration.
     const double f_o = f_ore + f_gang;
     const double denom = f_o / std::max(dp_ore, 1e-4)
                        + f_coke / std::max(dp_coke, 1e-4);

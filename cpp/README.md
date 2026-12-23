@@ -25,7 +25,7 @@ This is the single most important change. Wüstite reduction
 FeO + CO  ⇌  Fe + CO₂        ΔG° = −22 800 + 24.26·T   J/mol
 ```
 
-has `Keq ≈ 0.47` at 1000 K. The gas physically **cannot** fall below ~68 % CO in
+has `Keq ≈ 0.56` at 900 °C. The gas physically **cannot** fall below ~64 % CO in
 the wüstite zone, no matter how long it dwells. That ceiling is precisely what
 caps plant η_CO at 45–52 % and leaves ~22 % CO in the top gas.
 
@@ -466,7 +466,7 @@ include/bf2d/ + src/
 ├── Kinetics          shrinking-core reduction, LH solution loss, combustion
 ├── Raceway           tuyere BC, RAFT enthalpy balance, cavity geometry
 ├── CohesiveZone      softening/melting, coke slits, dripping zone
-├── LinearSolver      CSR, ILU(0), BiCGSTAB, GMRES(m), Jacobi fallback
+├── LinearSolver      CSR, ILU(0), CG, BiCGSTAB, GMRES(m), Jacobi fallback
 ├── SolverMomentum    Darcy-Forchheimer pressure-Poisson
 ├── SolverEnergy      block-coupled gas + solid, TVD advection
 ├── SolverSpecies     conservative mass-fraction transport, burden descent
@@ -480,7 +480,8 @@ include/bf2d/ + src/
 ### Design decisions
 
 - **No third-party dependency.** SciPy's `spsolve` and `pyamg` are replaced by
-  ILU(0)-preconditioned BiCGSTAB with a GMRES fallback. The upwind FV
+  ILU(0)-preconditioned BiCGSTAB with a GMRES fallback (CG for the symmetric
+  pressure equation, since the code audit). The upwind FV
   discretisations produce diagonally dominant M-matrices, on which ILU(0)-BiCGSTAB
   converges in tens of iterations, so losing algebraic multigrid costs little at
   plant mesh sizes.
@@ -514,10 +515,13 @@ volumes.
 ## Validation status
 
 Built and tested with GCC 16.1 (MinGW-w64, UCRT): **clean at
-`-Wall -Wextra -Wpedantic`, 272/272 tests passing** (round 9, plus pause and
+`-Wall -Wextra -Wpedantic`, 276/276 tests passing** (round 9, plus pause and
 resume: 26 tests, among them a save-load-continue run that must match the
 uninterrupted one bit for bit; plus 3 for production from the blast; plus 10
-for round 10: input file, carbon split, Mn/P, the [C] target, mesh remap).
+for round 10: input file, carbon split, Mn/P, the [C] target, mesh remap;
+plus 4 for the code audit: the settled-monitor test, a hostile checkpoint,
+nan and overflowing inputs). The suite also passes under AddressSanitizer and
+UBSan on Linux (GCC 15, `-D_GLIBCXX_ASSERTIONS`).
 
 > **Round 9 changed the deadman and the reference charge.** The deadman is a
 > cone, the hearth sump finishes reducing the slag, and the reference
@@ -1600,6 +1604,134 @@ one.
 - With the charge fixed, about 4 kg C/tHM less dissolves (42-43 against the old 4.7 % target), and that coke is left over as surplus (3.5 kg/tHM). Production from the blast scales the surplus away instead: 1.4 % less hot metal and [Si] 0.79.
 - `--close-thermal` (1500 C) met in 2 passes (was 3), at fixed blast: coke 376 -> 360 kg/tHM, 4134 -> 4350 t/day. The sweep case `--sweep 1` also met in 2 passes (was 3), in 180 s (was 1556 s).
 - `--resume output_reference_r10 --nr 40 --nz 120` converged, but it is not a shortcut. A carbon swing at iteration ~5500 set off a rescale, and it took 6404 iterations against 5218 from cold. It also settled 8 K hotter with [Si] 0.25 higher than the cold run. Production and coke agree within 0.7 %. Both runs pass every convergence test, so the hearth state depends on where the run starts (see [Si] history below).
+
+### Code audit (12-09)
+
+Five agents read every source file line by line, one area each: linear algebra,
+momentum and energy; species, kinetics, thermo and properties; the driver and
+parameters; I/O, checkpoint, CLI and CI; plant output and the PINN export. Each
+proposed change was measured on a scratch build first.
+
+**Applied, solution unchanged** (`history.csv` and `fields.csv` byte for byte the
+round-10 build's over 2000 iterations, default and `--fixed-charge`):
+
+| area | change |
+|---|---|
+| checkpoint | every field array must match the mesh before it is read: a crafted file made the solver read and write out of bounds, or allocate 800 MB from 4 KB. Integers range-checked, `nan`/`inf` rejected, the file replaced atomically |
+| inputs | every double parameter must be finite, and ~20 more get range checks (voidage, shape factors, wall construction, burden temperature, tolerances, the gas exit band); `--params` and the CLI reject `nan`, `inf` and overflowing integers |
+| resume | results go beside the checkpoint, not to the `output_dir` stored in it (a crafted path wrote outside the run folder); a newline in `--case` can no longer inject parameter lines |
+| failures | a run that throws or goes non-finite reports it (exit 1) and keeps the last good checkpoint instead of overwriting it; an output that cannot be written is an error, not "written" |
+| plots, JSON | the case name is JSON-escaped, `<` as `\u003c` |
+| build, CI | `build.sh` compiles in parallel (~15 s) and lost its byte-order mark; CTest no longer passes a failing smoke run; TruffleHog pinned to a commit, checkout credentials not kept; `.gitignore` anchored to the root (it ignored new headers and tests) |
+| dead code | `momentum_relaxation` (adapted and saved, never applied), `hearth_volume`, `coke_internal_surface_m2_g`, no-op loops in the velocity reconstruction; VTK and checkpoint scalars come from one table each; `-DBF2D_BOUNDS_CHECK` adds bounds checks to `Array2D` |
+| speed | gas-species matrix assembled once for all six species; Wilke coefficients tabulated; energy coefficients computed in parallel |
+
+**Applied, reported numbers** (default case):
+
+| quantity | change | round 10 -> audit |
+|---|---|---|
+| oxygen balance | counts the PCI moisture and the SiO2 oxygen | 2.35 -> 0.04 % |
+| mass balance | counts the ore moisture, only the coke the model charges (fixed C + ash), Mn and P once | 0.36 -> -0.04 % |
+| iron balance | from the floor discharge; it was zero by construction | now a check |
+| residence times | volume-weighted (cell means over-weighted small cells) | gas 5.9 -> 8.2 s, burden 7.2 -> 8.8 h |
+| blast pressure | area-weighted over the floor row | +0.007 bar |
+| slag rate | Mn and P that go to the metal no longer also counted in the slag | 314 -> 310 kg/tHM |
+| top gas H2O | reported (`x_top_H2O_pct`) | 4.2 % |
+| labels | "metallization leaving the shaft", "coal replacement ratio (inputs)"; the PINN manifest's z origin and energy residuals | -- |
+
+The predicted [C] steers the hearth carburisation sink (every 50 iterations),
+and [C] depends on [S], so on the slag rate: the slag fix also moves the path
+of the iteration a little (dP up to 7 % apart during the start-up transient).
+The converged answer is round 10's (table below).
+
+**Applied: CG for the pressure equation.** Every face transmissibility is shared
+by its two cells, so the pressure matrix is symmetric positive definite:
+ILU(0)-preconditioned CG replaces BiCGSTAB there (BiCGSTAB stays as fallback)
+and halves the momentum solve.
+
+**Found and verified, not applied: five physics defects**
+
+| | defect | effect |
+|---|---|---|
+| A1 | axial conduction into an inactive cell (the stair-step wall) goes onto the diagonal with no neighbour: a sink to 0 K, 3.75 MW gas + 1.73 MW solid at 11 cells. The lining loss already uses the true slant area, so this is extra | alone: HMT +7 K, [Si] +0.23 |
+| B1 | voidage, hold-up and particle size switch to the dripping-zone values in one step at the liquidus | -19 % iterations |
+| B2 | the latent heat in the apparent Cp scales with the flow passed in, not per kg | HMT -0.5 K |
+| B5 | the Sauter mean is weighted by mass, not particle volume: 20.5 mm for the charge, not 25.1 | -- |
+| B7 | the water-gas shift is per m3 of gas; every other rate is per m3 of bed | -- |
+
+Together they move the default case to HMT 1529 C, [Si] 1.00 (above the
+0.3-0.8 band), dP 0.94 bar, 9648 iterations. They are held back because they
+set off a slow pressure-drop oscillation in more cases. Eight cases were forced
+to 15000 iterations (`--tol 1e-12`): default, `--fixed-charge`, 1300 C / 8 % O2,
+PCI 200, blast 3400, 32x80, 32x80 `--fixed-charge`, 40x120. Round 10 leaves
+three unsettled, one of them a large oscillation (PCI 200, dP +-14 %); with the
+five fixes five are unsettled and four oscillate, `--fixed-charge` (0.86-1.33
+bar) and 40x120 (0.85-1.13) among them. No single fix is to blame: without A1,
+40x120 settles but the default case stops converging.
+
+The oscillation is the cohesive zone's (layered burden). Through a cohesive
+cell the vertical resistance is phi_o K_ore + (1 - phi_o) K_coke; the ore layer
+compacts as it softens (to `cz_porosity_min`) until it resists ~1000x more than
+coke, then drains away over sigma 0.9-1 (`drainingShare`), and the resistance
+falls a few hundred times within 15-20 K. Over that stretch the feedback is
+positive (a cell that drains takes more gas and heats faster), so a melting
+front that the heat balance places inside a cell cannot rest there. In the
+fixed-charge case the bottom cohesive layer (z 5.4 m) heats for a few thousand
+iterations, chokes the gas (+83 mbar across one face), then opens. HMT,
+production and top gas move less than 3 K / 0.1 % through a cycle; dP and
+convergence are what suffer. The five fixes are kept, with binaries, in
+`cpp_backup_2026-12-10_audit-with-physics`, and the two in the code carry a
+"Known (code audit)" note. They go in together with a stability fix for the
+cohesive zone and the plant calibration.
+
+**Validation** (24x60, 4 threads, four runs side by side)
+
+| | default r10 | audit | 1300 C / 8 % O2 r10 | audit | `--fixed-charge` | `--close-thermal` |
+|---|---|---|---|---|---|---|
+| iterations | 12050 | 9294 | 8623 | 8752 | 5396 | 2 passes |
+| hot metal t/day | 4131 | 4132 | 4872 | 4875 | 4191 | 4332 |
+| HMT C | 1520 | 1520 | 1543 | 1543 | 1516 | 1491 |
+| [C] / [Si] / [S] % | 4.30 / 0.72 / 0.018 | 4.30 / 0.71 / 0.018 | 4.36 / 0.76 / 0.013 | 4.35 / 0.81 / 0.013 | 4.32 / 0.59 / 0.021 | 4.33 / 0.23 / 0.044 |
+| coke kg/tHM | 376.2 | 376.3 | 375.8 | 375.7 | 376.7 | 361.2 |
+| pressure drop bar | 1.00 | 1.02 | 0.88 | 0.89 | 0.95 | 0.82 |
+| C / O / mass / energy balance % | 0.00 / 2.35 / 0.36 / -0.91 | 0.00 / 0.04 / -0.04 / -0.89 | -0.02 / 2.41 / 0.35 / +0.10 | -0.01 / 0.03 / -0.08 / +0.22 | +0.08 / 0.12 / -0.04 / -0.42 | 0.00 / 0.04 / -0.11 / +0.14 |
+
+- Forced to 15000 iterations, the audit build behaves as round 10 in every case
+  tried: default (settles at 0.982 bar against 0.978), `--fixed-charge` (0.954
+  both), 40x120 (spread 1.7 % against 2.7 %), PCI 200 (oscillates in both, 28
+  against 27 %), 32x80 `--fixed-charge` (drifts in both, 4.7 against 4.5 %).
+- 276 tests pass, also under AddressSanitizer and UBSan with
+  `-D_GLIBCXX_ASSERTIONS` (GCC 15, Linux), with a 300-iteration run and a resume.
+- Speed (default case, 8 threads, each build run twice, one at a time): 85 ->
+  47 s to convergence (-45 %). Per iteration 7.07 -> 5.01 ms (-29 %: CG and the
+  speed items above); the rest is the shorter path to the stop (12050 -> 9294
+  iterations), which varies by case (1300 C: +1.5 %).
+- `--fixed-charge` and `--close-thermal` converge with an energy transient of
+  1.8 and 2.2 % (the gate, `energy_transient_tol`, is 3 %), so the report's 1 %
+  warning prints. Run on, the fixed-charge dP settles at 0.954 bar against 0.946
+  at the stop.
+
+**Found, not changed**
+
+- The descent, coke-budget, transient and hearth-sink statistics are process
+  globals: `predict()` reads whichever Simulation stepped last, and two
+  Simulations cannot run in parallel. Correct in today's call order.
+- The bulk density of cells outside the wall changes the solution, so some
+  solver reads an inactive neighbour; not located yet.
+- For the plant calibration: gas-solid radiation treats the gas as black; the
+  Sherwood convective term is divided by the voidage; reduction rates use T_g
+  where the comment says T_s; the cohesive zone takes B2 from the ore alone and
+  the coke volume share from crystal densities.
+- The flame is too hot if the burnt PCI carbon exceeds the blast oxygen (more
+  than ~400 kg/tHM PCI).
+- The PINN energy-residual columns leave out conduction, dispersion and TVD
+  (sums of ~28 and 36 MW); the manifest now says so. `std::shuffle` makes
+  sweep designs differ between standard libraries, and the sweep sizes the
+  blast for [C] 4.7 % and 80 kg/tHM solution loss (~3 % low).
+- About 150 lines could go without changing results: a table for the CLI
+  flags, the debug block and repeated loops in `PlantOutput.cpp`,
+  `computeFaceK`, the charge arithmetic copied three times, six copies of
+  smoothstep, unused parameters and wrappers.
 
 ### What is still wrong, and why
 

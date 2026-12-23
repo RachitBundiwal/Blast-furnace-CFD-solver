@@ -44,4 +44,7 @@ private:
 
 LogLevel parseLogLevel(const std::string& s);
 
+// s escaped for use inside a JSON (or JavaScript) string literal.
+std::string jsonEscape(const std::string& s);
+
 }  // namespace bf2d

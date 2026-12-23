@@ -289,8 +289,8 @@ PlantPrediction predictPlantOutput(const Fields& f, const Mesh& mesh,
         const double n_SiO = std::min(n_SiO_raw, n_SiO_max);
         const double m_SiO2_lost = n_SiO * MW_SOLID[Gangue];
 
-        o.slag_kg_s = std::max(ore_gangue + coke_ash + pci_ash + flux_oxide
-                             - m_SiO2_lost, 0.0);
+        o.slag_kg_s = std::max(ore_gangue + coke_ash + pci_ash + flux_oxide - m_SiO2_lost
+            - p.ore_rate_kg_s * (p.ore_manganese_fraction * p.manganese_yield + p.ore_phosphorus_fraction), 0.0);
         o.slag_rate_kg_tHM = o.slag_kg_s / std::max(hm_kg_s, 1e-9) * 1000.0;
 
         // Basicity.  The gangue analysis supplies the SiO2 and Al2O3 shares;
@@ -432,8 +432,7 @@ PlantPrediction predictPlantOutput(const Fields& f, const Mesh& mesh,
         o.eta_CO_pct = x_top[CO2] / std::max(x_top[CO] + x_top[CO2], 1e-12) * 100.0;
         o.eta_H2_pct = x_top[H2O] / std::max(x_top[H2] + x_top[H2O], 1e-12) * 100.0;
 
-        Array2D Tg_field = f.T_g;
-        o.top_gas_temperature_C = topGasAverage(Tg_field, f, mesh) - 273.15;
+        o.top_gas_temperature_C = topGasAverage(f.T_g, f, mesh) - 273.15;
 
         // Top-gas volume from the mass flow leaving the uptakes.
         double m_out = 0.0;
@@ -517,35 +516,32 @@ PlantPrediction predictPlantOutput(const Fields& f, const Mesh& mesh,
 
     // Pressure drop and permeability
     {
-        double p_bot = 0.0; int n_bot = 0;
+        double p_bot = 0.0, a_bot = 0.0;   // area-weighted over the floor row
         for (int i = 0; i < nr; ++i)
-            if (mesh.active(i, 0)) { p_bot += f.P(i, 0); ++n_bot; }
-        if (n_bot) p_bot /= n_bot;
+            if (mesh.active(i, 0)) { p_bot += f.P(i, 0) * mesh.area_z(i, 0); a_bot += mesh.area_z(i, 0); }
+        if (a_bot > 0.0) p_bot /= a_bot;
         o.blast_pressure_bar = p_bot / 1e5;
         o.pressure_drop_bar = (p_bot - p.top_pressure) / 1e5;
         // Permeability index in the form plants use: blast volume divided by
         // pressure drop.  Higher is a more open furnace.
-        o.permeability_index = p.blast_rate_Nm3_min
-                             / std::max(o.pressure_drop_bar * 1000.0, 1e-6);
+        o.permeability_index = (o.pressure_drop_bar > 0.0)
+            ? p.blast_rate_Nm3_min / (o.pressure_drop_bar * 1000.0) : 0.0;
     }
 
     // Residence times
     {
-        const double V_work = p.workingVolume_m3();
-        double eps_mean = maskedMean(f.eps, mesh.active);
-        const double V_gas = V_work * eps_mean;
-        double m_out = 0.0;
+        // From the gas and burden each cell holds (a plain mean over cells
+        // weighted small cells like large ones: 5.9 s and 7.2 h for 8.2 and 8.8).
+        double m_out = 0.0, inv_g = 0.0, inv_s = 0.0;
         for (int i = 0; i < nr; ++i)
             if (mesh.active(i, nz - 1))
-                m_out += f.rho_g(i, nz - 1) * std::max(f.u_z(i, nz), 0.0)
-                       * mesh.area_z(i, nz);
-        double rho_mean = maskedMean(f.rho_g, mesh.active);
-        o.gas_residence_time_s = V_gas * rho_mean / std::max(m_out, 1e-9);
-
-        const double m_burden = p.totalBurden_kg_s();
-        double rho_s_mean = maskedMean(f.rho_s_bulk, mesh.active);
-        o.solid_residence_time_h = V_work * rho_s_mean
-                                 / std::max(m_burden, 1e-9) / 3600.0;
+                m_out += f.rho_g(i, nz - 1) * std::max(f.u_z(i, nz), 0.0) * mesh.area_z(i, nz);
+        for (int j = 0; j < nz; ++j) for (int i = 0; i < nr; ++i) if (mesh.active(i, j)) {
+            inv_g += f.eps(i, j) * f.rho_g(i, j) * mesh.vol(i, j);
+            inv_s += f.rho_s_bulk(i, j) * mesh.vol(i, j);
+        }
+        o.gas_residence_time_s   = inv_g / std::max(m_out, 1e-9);
+        o.solid_residence_time_h = inv_s / std::max(p.totalBurden_kg_s(), 1e-9) / 3600.0;
     }
 
     // Thermal reserve zone: the temperature plateau in the middle of the shaft,
@@ -599,16 +595,10 @@ PlantPrediction predictPlantOutput(const Fields& f, const Mesh& mesh,
     // =======================================================================
     const double hm_t_s_local = o.hot_metal_kg_s / 1000.0;
 
-    // ---- Iron -------------------------------------------------------------
-    {
-        const double Fe_out = o.hot_metal_kg_s
-                            * (1.0 - (o.hm_carbon_pct + o.hm_silicon_pct + o.hm_sulphur_pct
-                                    + o.hm_manganese_pct + o.hm_phosphorus_pct) / 100.0);
-        o.fe_balance_error_pct =
-            (Fe_out - Fe_in_kg_s) / std::max(Fe_in_kg_s, 1e-9) * 100.0;
-    }
-
     // Oxygen leaving through the floor in unreduced oxide [mol/s]; set below.
+    // The iron balance from what actually leaves the floor: the metal stream
+    // carries the dissolved silicon as metal, so it is taken off.
+    const double m_Si_metal = volumeIntegral(f.sio_gen, mesh) * 0.0280855;   // kg/s
     double n_O_floor_oxide = 0.0;
 
     // ---- Carbon ------------------------------------------------------------
@@ -688,6 +678,8 @@ PlantPrediction predictPlantOutput(const Fields& f, const Mesh& mesh,
                 if (ph == FeO) m_feo += q;
                 n_O_floor_oxide += q / MW_SOLID[ph] * O_PER_FORMULA[ph];
             }
+            o.fe_balance_error_pct = (Fe_tot * MW_SOLID[Fe_met] - m_Si_metal - Fe_in_kg_s)
+                                   / std::max(Fe_in_kg_s, 1e-9) * 100.0;
             o.unreduced_iron_pct = (Fe_tot > 1e-12) ? Fe_ox / Fe_tot * 100.0 : 0.0;
             o.slag_FeO_pct = m_feo / std::max(m_feo + o.slag_kg_s, 1e-9) * 100.0;
         } else if (p.descent_flux_energy) {
@@ -708,6 +700,8 @@ PlantPrediction predictPlantOutput(const Fields& f, const Mesh& mesh,
                         n_O_floor_oxide += q / MW_SOLID[ph] * O_PER_FORMULA[ph];
                     }
                 }
+            o.fe_balance_error_pct = (Fe_tot * MW_SOLID[Fe_met] - m_Si_metal - Fe_in_kg_s)
+                                   / std::max(Fe_in_kg_s, 1e-9) * 100.0;
             o.slag_FeO_hearth_inlet_pct =
                 m_feo / std::max(m_feo + o.slag_kg_s, 1e-9) * 100.0;
             // Tapped: after the sump has reduced its share (see the hot-metal
@@ -871,7 +865,9 @@ PlantPrediction predictPlantOutput(const Fields& f, const Mesh& mesh,
             2.0 * p.flux_rate_kg_s * p.flux_co2_fraction / MW_GAS[CO2];
         const double n_O_moist =
             p.ore_rate_kg_s * p.ore_moisture_fraction / MW_GAS[H2O];
-        const double O_in = n_O_blast + n_O_ore + n_O_flux + n_O_moist;
+        const double n_O_pci = rw.pci_kg_s * p.pci_moisture_frac / MW_GAS[H2O];
+        const double n_O_si  = 2.0 * volumeIntegral(f.rate[RX_SIO2_RED], mesh);
+        const double O_in = n_O_blast + n_O_ore + n_O_flux + n_O_moist + n_O_pci + n_O_si;
 
         // Out: oxygen in the top gas (CO + 2 CO2 + H2O) plus what leaves bound
         // in unreduced oxide with the hot metal (normally negligible).
@@ -885,7 +881,9 @@ PlantPrediction predictPlantOutput(const Fields& f, const Mesh& mesh,
 
     // ---- Total mass --------------------------------------------------------
     {
-        const double m_in = rw.total_blast_kg_s + p.totalBurden_kg_s() + rw.pci_kg_s;
+        const double m_in = rw.total_blast_kg_s + rw.pci_kg_s + p.flux_rate_kg_s
+            + p.ore_rate_kg_s * (1.0 + p.ore_moisture_fraction)
+            + p.coke_rate_kg_s * (p.coke_fixed_carbon + p.coke_ash_fraction);
         double m_gas_out = 0.0;
         for (int i = 0; i < nr; ++i)
             if (mesh.active(i, nz - 1))
@@ -1386,6 +1384,7 @@ std::map<std::string, double> PlantPrediction::asMap() const {
     m["x_top_CO2_pct"]              = x_top_CO2;
     m["x_top_H2_pct"]               = x_top_H2;
     m["x_top_N2_pct"]               = x_top_N2;
+    m["x_top_H2O_pct"]              = x_top_H2O;
     m["raft_C"]                     = raft_C;
     m["direct_reduction_degree"]    = direct_reduction_degree;
     m["cz_bottom_m"]                = cz_bottom_m;

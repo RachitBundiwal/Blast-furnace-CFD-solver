@@ -1805,7 +1805,7 @@ void testRoadmapRound() {
     check(q.c_raceway_coke_kg_tHM > 0.0 && std::min({q.c_raceway_coal_kg_tHM, q.c_gasified_kg_tHM, q.c_direct_reduction_kg_tHM, q.c_silicon_kg_tHM, q.c_carburisation_kg_tHM}) >= 0.0, "every carbon route is non-negative, the tuyeres burn coke");
     checkRange(q.hm_manganese_pct, 0.2, 0.6, "[Mn] from the charge [%]"); checkRange(q.hm_phosphorus_pct, 0.05, 0.12, "[P] from the charge [%]");
     Parameters p2 = p; p2.ore_phosphorus_fraction *= 2.0; const PlantPrediction q2 = predictPlantOutput(s.fields(), s.mesh(), p2, s.raceway(), s.wallLossW());
-    checkNear(q2.hm_phosphorus_pct / q.hm_phosphorus_pct, 2.0, 1e-9, "[P] follows the ore's P"); checkNear(q.hm_carbon_pct - q2.hm_carbon_pct, 0.35 * q.hm_phosphorus_pct, 1e-6, "... and lowers carbon saturation by 0.35 per % P");
+    checkNear(q2.hm_phosphorus_pct / q.hm_phosphorus_pct, 2.0, 1e-9, "[P] follows the ore's P"); checkNear(q.hm_carbon_pct - q2.hm_carbon_pct, 0.35 * q.hm_phosphorus_pct + 0.40 * (q2.hm_sulphur_pct - q.hm_sulphur_pct), 1e-6, "... and lowers carbon saturation by 0.35 per % P (and [S] through the slag it leaves)");
     const SimulationState st = s.exportState(); saveCheckpoint("bf2d_test_c.bf2d", p, st); const double hc = loadCheckpoint("bf2d_test_c.bf2d").state.hm_carbon_frac; std::remove("bf2d_test_c.bf2d");
     check(st.hm_carbon_frac != 0.047 && std::fabs(st.hm_carbon_frac - (0.0235 + 0.005 * q.hm_carbon_pct)) < 0.003 && hc == st.hm_carbon_frac, "the dissolution target follows the predicted [C] and is checkpointed");
     Parameters pf = p; pf.nr = 20; pf.nz = 40; pf.max_outer_iter = 5; const Mesh mc = buildMesh(p), mf = buildMesh(pf);
@@ -1816,6 +1816,22 @@ void testRoadmapRound() {
     bool threw = false; try { Simulation m(pf, st, true, &mc); } catch (const std::runtime_error&) { threw = true; }
     Simulation m(pf, st, false, &mc); const SimulationResult rm = m.run();
     check(threw && rm.iterations == 5 && std::isfinite(rm.prediction.hot_metal_temperature_C), "a saved state warm-starts another mesh; an exact continuation there is refused");
+}
+
+// Code audit (2026-12-09): the settled-monitor test, hostile checkpoints and inputs.
+void testAuditFixes() {
+    std::cout << "\n[audit fixes]\n";
+    ResidualHistory a, g; ResidualSnapshot s;
+    for (int k = 0; k <= 2100; ++k) { s.mean_T_s = 900.0 + 10.0 * std::exp(-k / 400.0); a.add(s); s.mean_T_s = 900.0 + 0.5e-6 * k * k; g.add(s); }
+    check(a.settled(&ResidualSnapshot::mean_T_s, 3.0, 1000) && !g.settled(&ResidualSnapshot::mean_T_s, 3.0, 1000), "a relaxing monitor is settled, a drift that speeds up is not");
+    const Parameters p = smallCase(); Simulation sim(p); SimulationState st = sim.exportState();
+    st.fields.x_gas[CO].resize(st.nr, st.nz - 1); saveCheckpoint("bf2d_test_audit.bf2d", p, st);
+    bool rejected = false; try { loadCheckpoint("bf2d_test_audit.bf2d"); } catch (const std::runtime_error&) { rejected = true; } std::remove("bf2d_test_audit.bf2d");
+    check(rejected, "a checkpoint array of the wrong size is rejected before it is used");
+    Parameters q; std::string err;
+    check(!parametersFromText("dt = nan\n", q, nullptr, &err) && !parametersFromText("nr = 4294967320\n", q, nullptr, &err), "an input file refuses nan and integers that would wrap");
+    q = Parameters(); q.coke_layer_voidage = 0.0; bool bad = false; try { q.validate(); } catch (const ParameterValidationError&) { bad = true; }
+    check(bad, "a zero layer voidage is rejected");
 }
 
 // ===========================================================================
@@ -1846,6 +1862,7 @@ int main() {
     testCheckpoint();
     testProductionFromBlast();
     testRoadmapRound();
+    testAuditFixes();
     testRobustness();
 
     std::cout << "\n================================================\n";

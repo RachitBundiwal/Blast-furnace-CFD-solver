@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace bf2d {
@@ -33,6 +34,9 @@ public:
     inline const T& operator()(int i, int j) const { return d_[idx(i, j)]; }
 
     inline std::size_t idx(int i, int j) const {
+#ifdef BF2D_BOUNDS_CHECK
+        if (i < 0 || j < 0 || i >= nr_ || j >= nz_) throw std::out_of_range("Grid2D index");
+#endif
         return static_cast<std::size_t>(i) + static_cast<std::size_t>(nr_) * j;
     }
 

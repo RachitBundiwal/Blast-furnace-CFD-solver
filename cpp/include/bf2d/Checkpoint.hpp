@@ -28,7 +28,7 @@
 //  different build fails with a message instead of loading garbage.
 //
 //  NOTE  Every field of Parameters must be listed in visitParameters
-//  (Checkpoint.cpp) and every array of Fields in visitFieldArrays; a field
+//  (Parameters.hpp) and every array of Fields in visitFieldArrays; a field
 //  left out is silently reset to its default on resume.  The bit-for-bit
 //  continuation test catches a missing array, not a missing parameter.
 // -----------------------------------------------------------------------------

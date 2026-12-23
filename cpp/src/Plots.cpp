@@ -18,6 +18,7 @@
 #include <sstream>
 
 #include "bf2d/Constants.hpp"
+#include "bf2d/Logging.hpp"
 
 namespace bf2d {
 
@@ -160,8 +161,8 @@ void writePlotsHtml(const std::string& path, const Parameters& p,
     std::vector<std::size_t> ix;   // at most ~3000 points; history.csv has every one
     for (std::size_t k = 0; k < h.size(); k += std::max<std::size_t>(1, h.size() / 3000)) ix.push_back(k);
     if (!h.empty() && ix.back() + 1 != h.size()) ix.push_back(h.size() - 1);
-    std::string name;
-    for (char c : p.case_name) if (c != '"' && c != '\\' && c != '<') name += c;
+    std::string name = jsonEscape(p.case_name);
+    for (std::size_t q; (q = name.find('<')) != std::string::npos;) name.replace(q, 1, "\\u003c");
     o << "{\"case\":\"" << name << "\",\"converged\":" << (res.converged ? 1 : 0) << ",\"iterations\":" << res.iterations
       << ",\"tol\":" << p.convergence_rms << ",\"ttol\":" << p.energy_transient_tol << ",\"zt\":" << p.tuyere_elevation
       << ",\"hmt\":" << res.prediction.hot_metal_temperature_C << ",\"tpd\":" << res.prediction.hot_metal_t_per_day << ",\"h\":{";
@@ -191,7 +192,7 @@ void writePlotsHtml(const std::string& path, const Parameters& p,
     o << "}}";
     const std::string page(kPage), tag("/*DATA*/");
     const std::size_t at = page.find(tag);
-    std::ofstream os(path.c_str());
+    std::ofstream os = openOutput(path);
     os << page.substr(0, at) << o.str() << page.substr(at + tag.size());
 }
 

@@ -87,7 +87,6 @@ add_test(NAME bf2d_smoke
                           --output ${CMAKE_CURRENT_BINARY_DIR}/smoke_out)
 # Exit code 4 means "ran fine but did not converge in 40 iterations", which is
 # the expected outcome for a deliberately short smoke run.
-set_tests_properties(bf2d_smoke PROPERTIES PASS_REGULAR_EXPRESSION ".*")
 set_tests_properties(bf2d_smoke PROPERTIES SKIP_RETURN_CODE 4)
 
 install(TARGETS bf2d_run RUNTIME DESTINATION bin)

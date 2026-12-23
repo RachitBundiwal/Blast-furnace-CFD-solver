@@ -5,8 +5,10 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <stdexcept>
 #include <cstdio>
 
+#include "bf2d/Logging.hpp"
 #include "bf2d/SolverSpecies.hpp"
 
 #if defined(_WIN32)
@@ -34,17 +36,7 @@ std::string fixed(double v, int prec) {
     return os.str();
 }
 
-std::string jsonStr(const std::string& s) {
-    std::string out = "\"";
-    for (std::size_t i = 0; i < s.size(); ++i) {
-        const char c = s[i];
-        if (c == '"' || c == '\\') { out += '\\'; out += c; }
-        else if (c == '\n') out += "\\n";
-        else out += c;
-    }
-    out += "\"";
-    return out;
-}
+std::string jsonStr(const std::string& s) { return "\"" + jsonEscape(s) + "\""; }
 
 std::string padRight(const std::string& s, std::size_t w) {
     std::string out = s;
@@ -71,6 +63,13 @@ void row(std::ostringstream& os, const std::string& label,
 }  // namespace
 
 // ===========================================================================
+std::ofstream openOutput(const std::string& path) {
+    std::ofstream os(path.c_str());
+    if (!os) throw std::runtime_error("cannot write '" + path + "'");
+    os.exceptions(std::ios::failbit | std::ios::badbit);
+    return os;
+}
+
 bool ensureDirectory(const std::string& path) {
     if (path.empty()) return true;
 
@@ -110,8 +109,7 @@ bool ensureDirectory(const std::string& path) {
 void writeResultsJson(const std::string& path, const Parameters& p,
                       const SimulationResult& res, const Raceway& rw,
                       const Mesh& mesh) {
-    std::ofstream os(path.c_str());
-    if (!os) return;
+    std::ofstream os = openOutput(path);
     os << "{\n";
 
     // ---- Inputs ------------------------------------------------------------
@@ -207,8 +205,7 @@ void writeResultsJson(const std::string& path, const Parameters& p,
 
 // ===========================================================================
 void writeFieldsCsv(const std::string& path, const Fields& f, const Mesh& mesh) {
-    std::ofstream os(path.c_str());
-    if (!os) return;
+    std::ofstream os = openOutput(path);
     os << "i,j,r_m,z_m,active,T_gas_C,T_solid_C,P_bar,u_r,u_z,rho_gas,"
        << "eps,dp_eff,rho_solid_bulk,u_solid_mm_s,liquid_holdup,softening,"
        << "metallization";
@@ -250,8 +247,7 @@ void writeFieldsCsv(const std::string& path, const Fields& f, const Mesh& mesh) 
 void writeFieldsVtk(const std::string& path, const Fields& f, const Mesh& mesh) {
     // Legacy VTK structured grid.  ParaView and VisIt both read this directly,
     // and the r-z plane can be revolved there to recover the 3D view.
-    std::ofstream os(path.c_str());
-    if (!os) return;
+    std::ofstream os = openOutput(path);
     const int nr = mesh.nr, nz = mesh.nz;
 
     os << "# vtk DataFile Version 3.0\n";
@@ -266,29 +262,17 @@ void writeFieldsVtk(const std::string& path, const Fields& f, const Mesh& mesh) 
 
     os << "POINT_DATA " << (nr * nz) << "\n";
 
-    struct Named { const char* name; const Array2D* fld; double scale; double off; };
-    std::vector<Named> scalars;
-    Named tmp;
-    tmp.name = "T_gas_C";       tmp.fld = &f.T_g;   tmp.scale = 1.0; tmp.off = -273.15; scalars.push_back(tmp);
-    tmp.name = "T_solid_C";     tmp.fld = &f.T_s;   tmp.scale = 1.0; tmp.off = -273.15; scalars.push_back(tmp);
-    tmp.name = "T_liquid_C";    tmp.fld = &f.T_l;   tmp.scale = 1.0; tmp.off = -273.15; scalars.push_back(tmp);
-    tmp.name = "P_bar";         tmp.fld = &f.P;     tmp.scale = 1e-5; tmp.off = 0.0;    scalars.push_back(tmp);
-    tmp.name = "rho_gas";       tmp.fld = &f.rho_g; tmp.scale = 1.0; tmp.off = 0.0;     scalars.push_back(tmp);
-    tmp.name = "porosity";      tmp.fld = &f.eps;   tmp.scale = 1.0; tmp.off = 0.0;     scalars.push_back(tmp);
-    tmp.name = "dp_eff";        tmp.fld = &f.dp_eff;tmp.scale = 1.0; tmp.off = 0.0;     scalars.push_back(tmp);
-    tmp.name = "softening";     tmp.fld = &f.softening; tmp.scale = 1.0; tmp.off = 0.0; scalars.push_back(tmp);
-    tmp.name = "metallization"; tmp.fld = &f.metallization; tmp.scale = 1.0; tmp.off = 0.0; scalars.push_back(tmp);
-    tmp.name = "liquid_holdup"; tmp.fld = &f.liquid_holdup; tmp.scale = 1.0; tmp.off = 0.0; scalars.push_back(tmp);
-    tmp.name = "u_solid_mm_s";  tmp.fld = &f.u_s;   tmp.scale = 1000.0; tmp.off = 0.0;  scalars.push_back(tmp);
-    tmp.name = "Q_gas_W_m3";    tmp.fld = &f.Q_gas; tmp.scale = 1.0; tmp.off = 0.0;     scalars.push_back(tmp);
-    tmp.name = "Q_solid_W_m3";  tmp.fld = &f.Q_solid; tmp.scale = 1.0; tmp.off = 0.0;   scalars.push_back(tmp);
-
-    for (std::size_t s = 0; s < scalars.size(); ++s) {
-        os << "SCALARS " << scalars[s].name << " float 1\nLOOKUP_TABLE default\n";
+    struct Named { const char* name; const Array2D* fld; double scale, off; };
+    const Named scalars[] = {
+        {"T_gas_C", &f.T_g, 1.0, -273.15}, {"T_solid_C", &f.T_s, 1.0, -273.15}, {"T_liquid_C", &f.T_l, 1.0, -273.15},
+        {"P_bar", &f.P, 1e-5, 0.0}, {"rho_gas", &f.rho_g, 1.0, 0.0}, {"porosity", &f.eps, 1.0, 0.0},
+        {"dp_eff", &f.dp_eff, 1.0, 0.0}, {"softening", &f.softening, 1.0, 0.0}, {"metallization", &f.metallization, 1.0, 0.0},
+        {"liquid_holdup", &f.liquid_holdup, 1.0, 0.0}, {"u_solid_mm_s", &f.u_s, 1000.0, 0.0},
+        {"Q_gas_W_m3", &f.Q_gas, 1.0, 0.0}, {"Q_solid_W_m3", &f.Q_solid, 1.0, 0.0}};
+    for (const Named& s : scalars) {
+        os << "SCALARS " << s.name << " float 1\nLOOKUP_TABLE default\n";
         for (int j = 0; j < nz; ++j)
-            for (int i = 0; i < nr; ++i)
-                os << ((*scalars[s].fld)(i, j) * scalars[s].scale
-                       + scalars[s].off) << "\n";
+            for (int i = 0; i < nr; ++i) os << ((*s.fld)(i, j) * s.scale + s.off) << "\n";
     }
     for (int k = 0; k < NGAS_TRANSPORT; ++k) {
         os << "SCALARS x_" << gasName(k) << " float 1\nLOOKUP_TABLE default\n";
@@ -316,8 +300,7 @@ void writeFieldsVtk(const std::string& path, const Fields& f, const Mesh& mesh) 
 // ===========================================================================
 void writeProfilesCsv(const std::string& path, const Fields& f, const Mesh& mesh,
                       const Parameters& p) {
-    std::ofstream os(path.c_str());
-    if (!os) return;
+    std::ofstream os = openOutput(path);
 
     // ---- Axial profiles (area-weighted across the radius) -----------------
     os << "# Axial profiles, area-weighted across each horizontal section\n";
@@ -378,8 +361,7 @@ void writeProfilesCsv(const std::string& path, const Fields& f, const Mesh& mesh
 
 // ===========================================================================
 void writeHistoryCsv(const std::string& path, const SimulationResult& res) {
-    std::ofstream os(path.c_str());
-    if (!os) return;
+    std::ofstream os = openOutput(path);
     os << "iteration,worst,continuity,gas_energy,solid_energy,species,solid,"
        << "T_g_max_C,T_top_gas_C,metallization_pct,eta_CO_pct,dP_bar,"
        << "energy_transient\n";
@@ -447,7 +429,7 @@ std::string formatReport(const Parameters& p, const SimulationResult& res,
     row(os, "sulphur [S]", fixed(q.hm_sulphur_pct, 4), "wt %", "0.02-0.05");
     row(os, "manganese [Mn]", fixed(q.hm_manganese_pct, 3), "wt %", "0.2-0.6");
     row(os, "phosphorus [P]", fixed(q.hm_phosphorus_pct, 3), "wt %", "0.06-0.15");
-    row(os, "metallization at CZ", fixed(q.metallization_pct, 1), "%", ">90");
+    row(os, "metallization leaving the shaft", fixed(q.metallization_pct, 1), "%", ">90 at the CZ");
     os << "\n";
 
     os << "SLAG\n";
@@ -461,7 +443,7 @@ std::string formatReport(const Parameters& p, const SimulationResult& res,
     row(os, "coke rate", fixed(q.coke_rate_kg_tHM, 0), "kg/tHM", "300-400");
     row(os, "PCI rate", fixed(q.pci_rate_kg_tHM, 0), "kg/tHM", "120-200");
     row(os, "total fuel rate", fixed(q.total_fuel_kg_tHM, 0), "kg/tHM", "480-540");
-    row(os, "coal replacement ratio", fixed(q.replacement_ratio, 3), "kg/kg", "0.8-1.0");
+    row(os, "coal replacement ratio (inputs)", fixed(q.replacement_ratio, 3), "kg/kg", "0.8-1.0");
     row(os, "solution-loss carbon", fixed(q.solution_loss_C_kg_tHM, 0), "kg/tHM", "80-150");
     os << "\nCARBON SPLIT (kg C/tHM)\n";
     const char* cn[6] = {"burnt at tuyeres: coke", "burnt at tuyeres: coal", "gasified by CO2 / H2O", "direct reduction (molten FeO)", "SiO2 reduction", "dissolved in the metal"};
@@ -475,6 +457,7 @@ std::string formatReport(const Parameters& p, const SimulationResult& res,
     row(os, "CO2", fixed(q.x_top_CO2, 2), "mol %", "18-24");
     row(os, "H2", fixed(q.x_top_H2, 2), "mol %", "2-6");
     row(os, "N2", fixed(q.x_top_N2, 2), "mol %", "48-55");
+    row(os, "H2O", fixed(q.x_top_H2O, 2), "mol %");
     row(os, "gas utilisation eta_CO", fixed(q.eta_CO_pct, 2), "%", "45-52");
     row(os, "eta_H2", fixed(q.eta_H2_pct, 2), "%", "35-45");
     row(os, "specific volume", fixed(q.top_gas_Nm3_tHM, 0), "Nm3/tHM", "1400-1700");
@@ -529,8 +512,7 @@ std::string formatReport(const Parameters& p, const SimulationResult& res,
 }
 
 void writeReport(const std::string& path, const std::string& text) {
-    std::ofstream os(path.c_str());
-    if (!os) return;
+    std::ofstream os = openOutput(path);
     os << text;
 }
 

@@ -104,7 +104,6 @@ Simulation::Simulation(const Parameters& p) : p_(p) {
     buildGasExitMask();
     initialiseFields();
 
-    omega_momentum_ = p_.momentum_relaxation;
     omega_energy_   = p_.energy_relaxation;
     omega_species_  = p_.species_relaxation;
     omega_solid_    = p_.solid_relaxation;
@@ -172,7 +171,6 @@ Simulation::Simulation(const Parameters& p, const SimulationState& s,
     hm_carbon_frac_ = s.hm_carbon_frac;
     if (continue_run) {
         history_ = s.history;
-        omega_momentum_ = s.omega_momentum;
         omega_energy_   = s.omega_energy;
         omega_species_  = s.omega_species;
         omega_solid_    = s.omega_solid;
@@ -195,7 +193,6 @@ SimulationState Simulation::exportState() const {
     s.active = mesh_.active;
     s.fields = f_;
     s.history = history_;
-    s.omega_momentum = omega_momentum_;
     s.omega_energy   = omega_energy_;
     s.omega_species  = omega_species_;
     s.omega_solid    = omega_solid_;
@@ -221,6 +218,8 @@ void Simulation::buildGasExitMask() {
         if (r >= p_.gas_exit_r_min && r <= p_.gas_exit_r_max)
             gas_exit_(i, j) = 1;
     }
+    if (std::count(gas_exit_.flat().begin(), gas_exit_.flat().end(), 1) == 0)
+        throw ParameterValidationError("no throat cell lies between gas_exit_r_min and gas_exit_r_max");
 }
 
 // ---------------------------------------------------------------------------
@@ -1224,6 +1223,7 @@ ResidualSnapshot Simulation::step(int iteration) {
     if (p_.production_from_blast) {   // charge follows the coke balance (Jiao et al. 2020)
         const HearthSinkStats& h = hearthSinkStats(); const DescentStats& d = lastDescentStats();
         carbon_imbalance_ = h.comb_demand - h.comb_applied + h.diss_demand - h.diss_applied + d.sink_asked - d.sink_applied - d.floor_out[C_coke];
+        if (!std::isfinite(carbon_imbalance_)) carbon_imbalance_ = 0.0;
         carbon_closed_ = std::fabs(carbon_imbalance_) <= 5e-4 * hot_metal_estimate_kg_s_ * p_.coke_fixed_carbon;   // 0.5 kg coke/tHM
         const double s = 1.0 + clampd(0.5 * carbon_imbalance_ / (p_.coke_rate_kg_s * p_.coke_fixed_carbon), -0.02, 0.02);
         if (!carbon_closed_ && er.transient < 0.1 && iteration % 50 == 0) { p_.ore_rate_kg_s *= s; p_.coke_rate_kg_s *= s; p_.flux_rate_kg_s *= s; last_rescale_ = iteration;
@@ -1325,18 +1325,15 @@ void Simulation::adaptRelaxation() {
 
     if (history_.isDiverging() || ratio > 1.05) {
         // Back off hard: a diverging Picard loop rarely recovers on its own.
-        omega_momentum_ = std::max(lo, omega_momentum_ * 0.6);
         omega_energy_   = std::max(lo, omega_energy_   * 0.6);
         omega_species_  = std::max(lo, omega_species_  * 0.7);
         omega_solid_    = std::max(lo, omega_solid_    * 0.7);
     } else if (history_.isStalled()) {
         // A stall usually means the relaxation is too tight, not too loose.
-        omega_momentum_ = std::min(hi, omega_momentum_ * 1.12);
         omega_energy_   = std::min(hi, omega_energy_   * 1.12);
         omega_species_  = std::min(hi, omega_species_  * 1.08);
         omega_solid_    = std::min(hi, omega_solid_    * 1.08);
     } else if (ratio < 0.98) {
-        omega_momentum_ = std::min(hi, omega_momentum_ * 1.04);
         omega_energy_   = std::min(hi, omega_energy_   * 1.04);
         omega_species_  = std::min(hi, omega_species_  * 1.03);
         omega_solid_    = std::min(hi, omega_solid_    * 1.03);
@@ -1400,6 +1397,7 @@ SimulationResult Simulation::run(const RunControl& rc) {
             std::map<std::string, std::string> tx;
             tx["error"] = Logger::instance().debug() ? e.what() : "solver_exception";
             Logger::instance().log(LogLevel::Error, "outer_iteration_failed", fl, tx);
+            result.failed = true;
             break;
         }
 
@@ -1407,9 +1405,10 @@ SimulationResult Simulation::run(const RunControl& rc) {
         if (it % p_.log_every == 0) logIteration(snap);
         adaptRelaxation();
 
-        if (!allFinite(f_.T_g) || !allFinite(f_.P)) {
+        if (!allFinite(f_.T_g) || !allFinite(f_.T_s) || !allFinite(f_.P)) {
             Logger::instance().error("field_became_non_finite",
                                      {{"iteration", static_cast<double>(it)}});
+            result.failed = true;
             break;
         }
 

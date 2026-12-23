@@ -36,6 +36,8 @@ std::string isoTimestamp() {
     return std::string(buf);
 }
 
+}  // namespace
+
 std::string jsonEscape(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 8);
@@ -59,6 +61,8 @@ std::string jsonEscape(const std::string& s) {
     }
     return out;
 }
+
+namespace {
 
 std::string numToJson(double v) {
     if (!std::isfinite(v)) return "null";
