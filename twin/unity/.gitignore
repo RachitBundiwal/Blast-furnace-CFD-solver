@@ -1,0 +1,18 @@
+# Unity: generated on open/build (keep Assets/**/*.meta, Packages/ and ProjectSettings/)
+BFTwinViewer/[Ll]ibrary/
+BFTwinViewer/[Tt]emp/
+BFTwinViewer/[Ll]ogs/
+BFTwinViewer/[Uu]ser[Ss]ettings/
+BFTwinViewer/[Oo]bj/
+BFTwinViewer/.vs/
+BFTwinViewer/*.csproj
+BFTwinViewer/*.sln
+BFTwinViewer/*.slnx
+
+# .NET checks
+dotnet/**/bin/
+dotnet/**/obj/
+
+# players and trial results
+/Build/
+/trials/

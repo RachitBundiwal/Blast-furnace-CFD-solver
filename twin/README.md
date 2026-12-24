@@ -9,6 +9,7 @@ WebSocket stream for Unity / the browser viewer. Interfaces: [CONTRACT.md](CONTR
 | Surrogate | [rom/](rom/) | `train.py`, `evaluate.py` -> `eval_report.md`; `rom.py` (class ROM) |
 | Fusion | [fusion/](fusion/) | `twin.py` (class Twin), `sensors.json`, `twin_experiment.py` -> `experiment_report.md` |
 | Live service | [service/](service/) | `server.py`, `client_test.py`, `viewer.html`, README for the Unity side |
+| 3D viewer | [unity/](unity/) | Unity 6 project `BFTwinViewer/`, `trial.py` (build + trial run), checks in `dotnet/`; see its README |
 
 Run from the repo root (Windows Python with numpy, scipy, pandas, scikit-learn, websockets):
 

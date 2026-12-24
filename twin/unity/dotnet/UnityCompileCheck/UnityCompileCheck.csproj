@@ -1,0 +1,28 @@
+<!-- Compiles the Unity scripts against the installed editor's assemblies without starting Unity (C# 9, .NET Standard 2.1):
+       dotnet build -p:Part=player   Runtime, Windows player defines
+       dotnet build -p:Part=webgl    Runtime, WebGL player defines (WebGLTransport included)
+       dotnet build -p:Part=editor   Runtime in the editor plus Editor/Build.cs
+     Set -p:UnityEditorDir=<...>/Editor for another install. Rebuild (no incremental build) when switching Part. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Part Condition="'$(Part)' == ''">player</Part>
+    <UnityEditorDir Condition="'$(UnityEditorDir)' == ''">$(USERPROFILE)/Unity/Editors/6000.7.1f1/Editor</UnityEditorDir>
+    <Managed>$(UnityEditorDir)/Data/Managed/UnityEngine</Managed>
+    <Assets>../../BFTwinViewer/Assets/BFTwin</Assets>
+    <DefineConstants Condition="'$(Part)' == 'player'">UNITY_STANDALONE_WIN;UNITY_STANDALONE</DefineConstants>
+    <DefineConstants Condition="'$(Part)' == 'webgl'">UNITY_WEBGL</DefineConstants>
+    <DefineConstants Condition="'$(Part)' == 'editor'">UNITY_EDITOR;UNITY_EDITOR_WIN;UNITY_STANDALONE_WIN;UNITY_STANDALONE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Assets)/Runtime/**/*.cs" />
+    <Compile Include="$(Assets)/Editor/**/*.cs" Condition="'$(Part)' == 'editor'" />
+    <ProjectReference Include="../BFTwin.Core/BFTwin.Core.csproj" />
+    <Reference Include="$(Managed)/UnityEngine*.dll" Private="false" />
+    <Reference Include="$(Managed)/UnityEditor*.dll" Private="false" Condition="'$(Part)' == 'editor'" />
+    <Analyzer Include="$(UnityEditorDir)/Data/Tools/BuildPipeline/Unity.Analyzers/*.dll" />   <!-- Unity's own warnings, e.g. UAC1001 -->
+  </ItemGroup>
+</Project>
