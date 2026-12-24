@@ -100,11 +100,12 @@ class Service:
             "inputs": self.ui, "cal": [n for n in rom.inputs if n.startswith("cal_")], "bounds": self.bounds,
             "default_fields": self.default, "field_units": {f: unit(f) for f in rom.fields},
             "kpi_units": {k: unit(k) for k in rom.kpis}})
-        self.state, self.u, self.cache = None, {}, {}
+        self.state, self.u, self.um, self.cache = None, {}, {}, {}
 
     def body(self, st, kind, u):
         """State dict -> JSON-ready dict without fields, plus a field encoder with a per-state cache."""
-        d = {"type": kind, "t": num(st["t"]), "inputs": {k: num(v) for k, v in u.items()}}
+        d = {"type": kind, "t": num(st["t"]), "inputs": {k: num(v) for k, v in u.items()},
+             "inputs_measured": {k: num(v) for k, v in self.um.items()}}
         for k in ("cal_mean", "cal_std", "kpis_mean", "kpis_std"): d[k] = {n: num(v) for n, v in st[k].items()}
         d["sensors"] = [{"id": s["id"], "measured": num(s.get("measured")), "predicted": num(s.get("predicted")),
                          "z_score": num(s.get("z_score")), "fault": bool(s.get("fault"))} for s in st["sensors"]]
@@ -135,15 +136,15 @@ class Service:
                 st = await asyncio.to_thread(self.locked, self.twin.step, u, y, t)
             except Exception as e:                      # keep serving the last good state
                 log(f"tick failed, state not updated: {type(e).__name__}: {e}")
-                st, u = self.state, self.u
+                st, u = self.state, self.um
         log("run finished")
 
     def locked(self, fn, *a):
         with self.lock: return fn(*a)
 
     def publish(self, st, u, truth, ms):
-        self.state, self.u = st, u
-        d, field = self.body(st, "state", u)
+        self.state, self.u, self.um = st, dict(getattr(self.twin, "u", u)), u   # inputs the twin used (1 h average); as measured
+        d, field = self.body(st, "state", self.u)
         frames = {}
         for c in list(self.clients):
             key = tuple(c.names)

@@ -64,10 +64,11 @@ JSON text frames. Server -> client:
   `_C` C, `_bar` bar, `_pct` %, `_m` m, `_kg_tHM` kg/tHM, `_MW` MW, `_t_per_day` t/d, otherwise `-`
   (dimensionless or unknown). Sensors carry their own `unit`.)
 - `state`, every tick, to every client:
-  `{"type":"state","t":s,"inputs":{},"cal_mean":{},"cal_std":{},"kpis_mean":{},"kpis_std":{},
+  `{"type":"state","t":s,"inputs":{},"inputs_measured":{},"cal_mean":{},"cal_std":{},"kpis_mean":{},"kpis_std":{},
   "fields":{name:"<base64>"},"sensors":[{"id","measured","predicted","z_score","fault"}]}`.
-  `measured`/`z_score` are `null` when the sensor gave no reading this tick (taps); every non-finite
-  number is sent as `null`.
+  `inputs` are what the twin computed with (the measured inputs averaged over 1 h), `inputs_measured`
+  the raw readings (records replay from these). `measured`/`z_score` are `null` when the sensor gave no
+  reading this tick (taps); every non-finite number is sent as `null`.
 
 Client -> server:
 
@@ -75,7 +76,8 @@ Client -> server:
   `meta.default_fields`: those of `T_solid_C, T_gas_C, P_bar, softening, x_CO` the ROM has). Append `_std` for the twin's uncertainty of a field
   (`"T_solid_C_std"`). Acknowledged with `{"type":"fields","names":[...]}`.
 - `{"type":"whatif","inputs":{"in_blast_temp_C":1200}}` -> `{"type":"whatif", ...state layout...}`,
-  forecast with the current calibration estimate; `inputs` in the reply = current inputs with the changes.
+  forecast with the current calibration estimate; `inputs` in the reply = the twin's averaged inputs with
+  the changes on top, exactly what the forecast used (re-sending the streamed `inputs` changes nothing).
   Values must lie inside `meta.bounds`.
 - Anything invalid -> `{"type":"error","message":"..."}`; the connection stays open.
 

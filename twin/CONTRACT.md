@@ -96,7 +96,7 @@ Server -> client, JSON text frames:
  "sensors": [{"id","kind","r","z","unit"}], "inputs": [...], "cal": [...],
  "bounds": {name: [lo, hi]}, "default_fields": [...],
  "field_units": {field: unit}, "kpi_units": {kpi: unit}}   // once on connect
-{"type": "state", "t": 12.0, "inputs": {...}, "cal_mean": {...}, "cal_std": {...},
+{"type": "state", "t": 12.0, "inputs": {...}, "inputs_measured": {...}, "cal_mean": {...}, "cal_std": {...},
  "kpis_mean": {...}, "kpis_std": {...},
  "fields": {"T_solid_C": "<base64 float32, row-major (nz, nr), NaN outside mask>", ...},
  "sensors": [{"id","measured","predicted","z_score","fault"}]}
@@ -105,5 +105,8 @@ Client -> server: `{"type": "whatif", "inputs": {name: value}}` -> reply
 `{"type": "whatif", ...same as state...}`; `{"type": "fields", "names": [...]}`
 selects which fields are streamed (default `meta.default_fields`: those of T_solid_C, T_gas_C, P_bar,
 softening, x_CO the ROM has). Meta keys after `cal` are additive; clients ignore keys they do not know.
+`inputs` are the inputs the twin computed with (each measured input averaged over its tau_u, 1 h),
+`inputs_measured` the raw readings; a what-if puts the requested changes on top of `inputs`, and its
+reply's `inputs` are exactly what the forecast used.
 Units come from the names: `u_*` m/s, else by suffix `_C` C, `_bar` bar, `_pct` %, `_m` m,
 `_kg_tHM` kg/tHM, `_MW` MW, `_t_per_day` t/d, otherwise `-` (dimensionless or unknown).
