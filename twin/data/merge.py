@@ -45,6 +45,8 @@ def main():
     rows, cells = [], []
     for d in sorted(glob.glob(os.path.join(HERE, "runs", "case_*"))):
         if not done(d): continue
+        if not all(os.path.exists(os.path.join(d, f)) for f in ("cases.csv", "cells.csv")):   # written only for a finished case
+            print(f"skip {os.path.basename(d)}: no result (case failed or rejected, see its run.log)"); continue
         k = int(d[-4:])
         with open(os.path.join(d, "params.txt"), encoding="utf-8") as f:
             P = {a.strip(): b.strip() for a, b in (l.split("=", 1) for l in f if "=" in l and not l.startswith("#"))}

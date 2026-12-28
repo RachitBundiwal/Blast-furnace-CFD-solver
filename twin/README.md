@@ -12,7 +12,7 @@ Rerun the whole cycle (after calibration, or for the real plant): [RUNBOOK.md](R
 | Live service | [service/](service/) | `server.py`, `client_test.py`, `viewer.html`, README for the Unity side |
 | 3D viewer | [unity/](unity/) | Unity 6 project `BFTwinViewer/`, `trial.py` (build + trial run), checks in `dotnet/`; see its README |
 
-Run from the repo root (Windows Python with numpy, scipy, pandas, scikit-learn, websockets):
+Run from the repo root (Windows Python with numpy, scipy, pandas, scikit-learn, matplotlib, websockets):
 
 ```
 python twin/data/generate.py --n 400 --workers 8 --threads 2   # hours; below-normal priority

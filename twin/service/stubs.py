@@ -22,15 +22,13 @@ def varying(cases):
 
 
 def load_dataset():
-    """(cases, dict with r, z, mask and one (n, nz, nr) array per field): twin/data/dataset, or the older
-    cpp/dataset (same 24 x 60 mesh, no cal_*) while the new one has fewer varied operating inputs."""
+    """(cases, dict with r, z, mask and one (n, nz, nr) array per field): twin/data/dataset, or without
+    it the older git-ignored cpp/dataset (same 24 x 60 mesh, no cal_*)."""
     d = os.path.join(ROOT, "twin", "data", "dataset")
-    old = load_cpp_dataset()
-    if not os.path.exists(os.path.join(d, "fields.npz")): return old
+    if not os.path.exists(os.path.join(d, "fields.npz")): return load_cpp_dataset()
     cases, f = pd.read_csv(os.path.join(d, "cases.csv")), dict(np.load(os.path.join(d, "fields.npz")))
     ok = (cases.converged == 1).to_numpy()
-    new = cases[ok].reset_index(drop=True), {k: (v[ok] if v.ndim == 3 else v) for k, v in f.items()}
-    return new if len(varying(new[0])) >= len(varying(old[0])) else old
+    return cases[ok].reset_index(drop=True), {k: (v[ok] if v.ndim == 3 else v) for k, v in f.items()}
 
 
 def load_cpp_dataset():

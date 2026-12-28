@@ -31,12 +31,12 @@ too, which only the innovation z test still sees). If many sensors disagree at o
 ensemble spread is inflated and the baselines restart from this step (suspicion dropped), except those of flagged
 sensors whose jump the lag cannot explain.
 """
-import json
+import json, os, sys
 import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data"))
+from generate import CAL as DESIGN  # noqa: E402  (key, low, high): the ranges the training cases are drawn from
 
-CAL = {"cal_softening_temperature": (1323.15, 1423.15), "cal_melting_temperature": (1623.15, 1723.15),
-       "cal_ore_layer_voidage": (0.36, 0.44), "cal_bed_wall_h_contact": (100.0, 300.0),
-       "cal_liquid_bed_htc": (10.0, 40.0)}
+CAL = {"cal_" + k: (lo, hi) for k, lo, hi in DESIGN}   # prior range of each cal_* input
 
 
 def logit(p): return np.log(p / (1 - p))

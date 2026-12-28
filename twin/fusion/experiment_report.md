@@ -29,7 +29,7 @@ Field RMSE vs the solver over all active cells (mean over cases). 'ROM at true c
 | x_CO [-] | 0.02966 | 0.02828 | 0.02861 | 5 % |
 
 
-step() time, n_ens = 64: median 76 ms, max 201 ms.
+step() time, n_ens = 64: median 69 ms, max 165 ms.
 
 
 ![cal traces](figs/static_cal.png)
@@ -44,7 +44,7 @@ step() time, n_ens = 64: median 76 ms, max 201 ms.
 Signal-to-noise of a full-range change of each parameter: |Δ reading| / sqrt(σ_sensor² + σ_ROM²), combined over all sensors (ROM, mid-point inputs). >> 1 means the sensors can see it.
 
 
-| parameter | combined SNR | best sensor (SNR) | by kind: pressure / wall_T / top_gas / probe / tap |
+| parameter | combined SNR | best sensor (SNR) | by kind: pressure / wall_T / top_gas / burden_probe / tap |
 |---|---|---|---|
 | softening_temperature | 0.5 | TC_wall_5.5m (0.3) | 0.0 / 0.4 / 0.1 / 0.2 / 0.0 |
 | melting_temperature | 3.9 | TC_wall_5.5m (1.9) | 0.7 / 3.2 / 1.2 / 0.3 / 1.8 |

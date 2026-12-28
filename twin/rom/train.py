@@ -16,8 +16,6 @@ DATA = os.path.join(HERE, "..", "data", "dataset")
 CANDIDATES = ["in_blast_rate_Nm3_min", "in_blast_temp_C", "in_o2_enrich", "in_moisture_g_Nm3", "in_pci_kg_tHM",
               "in_coke_rate_kg_s", "in_ore_rate_kg_s", "in_flux_rate_kg_s", "in_ore_fe_frac", "in_oc_center",
               "in_oc_wall", "in_ore_dia_m", "in_coke_dia_m", "in_top_pressure_Pa"]
-CAL = ["cal_softening_temperature", "cal_melting_temperature", "cal_ore_layer_voidage",
-       "cal_bed_wall_h_contact", "cal_liquid_bed_htc"]
 KPIS = ["out_hot_metal_temperature_C", "out_hm_silicon_pct", "out_pressure_drop_bar", "out_top_gas_temperature_C",
         "out_eta_CO_pct", "out_x_top_CO_pct", "out_x_top_CO2_pct", "out_x_top_H2_pct", "out_cz_top_m",
         "out_cz_bottom_m", "out_total_fuel_kg_tHM", "out_heat_loss_MW", "out_blast_pressure_bar", "out_raft_C",
@@ -55,7 +53,7 @@ def choose_inputs(c, r2_max=0.999):
         if r2[k] < r2_max: break
         print(f"redundant, dropped: {k} (R2 {r2[k]:.5f} from the others)")
         x.remove(k)
-    return x + CAL
+    return x + [k for k in c if k.startswith("cal_")]      # every calibration column (CAL in data/generate.py)
 
 
 def main(data=DATA, out=os.path.join(HERE, "model.pkl")):

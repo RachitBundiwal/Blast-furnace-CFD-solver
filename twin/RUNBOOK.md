@@ -28,7 +28,7 @@ Not in git, so keep copies: `twin/data/runs/`, `twin/data/dataset/`, `twin/rom/m
 |---|---|---|
 | Calibration: base parameters, `CAL` ranges or solver code | all of section 3, from an empty `runs/` (section 4) | Unity rebuild |
 | Geometry or mesh | section 5, then all of section 3 | Unity rebuild: the viewer builds its mesh from the stream |
-| Sensors (`sensors.json`) | 3.6 (`FAULT_ID` must still exist, section 5), 3.7, 3.8 self-test (1) | 3.1-3.5 |
+| Sensors (`sensors.json`) | 3.6, 3.7, 3.8 self-test (1) | 3.1-3.5 |
 | Only `tau_u`, `model_sigma` or `rom_inflate` (twin.py) | 3.6, 3.7 | 3.1-3.5, 3.8 |
 | Viewer code only (`twin/unity`) | 3.8 | every Python step |
 
@@ -92,15 +92,15 @@ cases are on hold until the lower-zone fix and the calibration, then run from an
 ```powershell
 python twin/data/generate.py --n 1000 --workers 8 --threads 2    # ~31 h; --n 400: ~12 h
 ```
-- Each case is `bf2d_run --sweep 1 --sweep-seed 1000+k` on `twin/data/base_24x60.txt`: one random operating point, closed to its
+- Each case is `bf2d_run --sweep 1 --sweep-seed 1000+k` on the base file (`--base`): one random operating point, closed to its
   hot-metal target, with the 5 calibration parameters from a Latin hypercube over `CAL` in generate.py. Each solver runs at below-normal priority.
-- Defaults without flags: `--n 400 --workers 6 --threads 4 --out twin/data/runs`.
+- Defaults without flags: `--n 400 --workers 6 --threads 4 --out twin/data/runs --base twin/data/base_24x60.txt`.
 - One line per case: `case   12 exit 0     846 s   [7/1000, 2400 s]`. With 8 running, one case takes 1-31 min, mean 14 (12-22: 60 cases in 1.85 h).
-  `exit 1` (none so far): the case failed or was rejected (`sweep_case_failed`/`_rejected` in its run.log) but still counts
-  as done, and merge.py would stop on it: delete that case folder before the merge.
+  `exit 1` (none so far): the case failed or was rejected (`sweep_case_failed`/`_rejected` in its run.log). It still counts
+  as done (its seed would fail again) and has no cases.csv: merge.py skips it with `skip case_NNNN: no result ...`.
 - Resumable: run the same command again after a stop, sleep or reboot. Finished cases print `skip`; a case without `sweep complete`
-  in its run.log starts again. Keep `--n` unchanged, because the design depends on it. To add cases later, raise `--n`
-  (12-22: `--n 460` added cases 400-459).
+  in its run.log starts again. Keep `--n` and `--base` unchanged: the design depends on `--n`, and all cases must start from one
+  base file. To add cases later, raise `--n` (12-22: `--n 460` added cases 400-459).
 - Convergence is counted at the merge; train.py filters on it.
 
 ### 3.3 Merge
@@ -233,10 +233,11 @@ UnityCompileCheck compiles the viewer scripts against the installed editor: expe
 What changes:
 1. The calibrated solver parameters go into `twin/data/base_24x60.txt`, the base of every case (`key = value`, SI units,
    temperatures in K, unless the key names its unit, e.g. `blast_rate_Nm3_min`; `bf2d_run --write-params <file>` lists
-   every key). Its 5 calibration keys and `output_dir` are ignored, because generate.py sets them per case.
-2. New ranges for the 5 calibration parameters: `CAL` in `twin/data/generate.py` (sampling) and `CAL` in `twin/fusion/twin.py`
-   (the filter's prior). Keep both equal, and the table in CONTRACT.md section 1. To add or drop a parameter, also edit `CAL` in
-   `twin/rom/train.py`; twin_experiment.py plots `cal_bed_wall_h_contact` by name in part (c).
+   every key). Its calibration keys (those in `CAL`) and `output_dir` are ignored, because generate.py sets them per case;
+   generate.py stops at the start if one of them is missing from the file (a misspelt key would be ignored by the solver).
+2. New ranges for the calibration parameters, or a parameter added or dropped: `CAL` in `twin/data/generate.py`, the only
+   copy (merge.py writes the `cal_*` columns from it, train.py takes every `cal_*` column, twin.py takes its prior ranges
+   from it). Then update the table in CONTRACT.md section 1, which only documents it.
 3. Solver code changes (e.g. the lower-zone fix): rebuild and test (3.1).
 
 Then keep this round and start from an empty `runs/`:
@@ -257,10 +258,10 @@ output in it.
 
 | What | Where | How |
 |---|---|---|
-| Geometry and mesh | `twin/data/base_24x60.txt` | Set `furnace_height`, the `hearth_`, `bosh_`, `belly_` radius and height keys, `stack_top_radius`, `gas_exit_r_max`, the `tuyere_` keys and `n_tuyeres`, `nr`, `nz`, `mesh_stretch_r`/`_z`, and the plant's lining, stave and base operating values. generate.py reads this file name (`base_lines()`): edit the file in place, or rename it there too. 24 x 60 is the solver's validated mesh. Then run the base case (3.1): it must converge, and plots.html must look sensible. |
-| Operating envelope | `SweepSpec` in `cpp/include/bf2d/PinnExport.hpp` | The sampled ranges (blast T 1050-1280 C, O2 0-0.10, PCI 0-210 kg/tHM, coke 300-430 kg/tHM, productivity 1.7-2.4 t/m3/day, ...) must cover the plant's operation, or the ROM extrapolates. This is solver code: rebuild (3.1). A newly sampled input also goes in `CANDIDATES` (train.py). |
+| Geometry and mesh | `twin/data/base_24x60.txt` | Set `furnace_height`, the `hearth_`, `bosh_`, `belly_` radius and height keys, `stack_top_radius`, `gas_exit_r_max`, the `tuyere_` keys and `n_tuyeres`, `nr`, `nz`, `mesh_stretch_r`/`_z`, and the plant's lining, stave and base operating values. Edit the file in place, or write the plant's own base file and pass it to generate.py with `--base <file>` (in the pre-flight and on every resume too). 24 x 60 is the solver's validated mesh. Then run the base case (3.1, `--params <that file>`): it must converge, and plots.html must look sensible. |
+| Operating envelope | `SweepSpec` in `cpp/include/bf2d/PinnExport.hpp` | The sampled ranges (blast T 1050-1280 C, O2 0-0.10, PCI 0-210 kg/tHM, coke 300-430 kg/tHM, productivity 1.7-2.4 t/m3/day, ...) must cover the plant's operation, or the ROM extrapolates. This is solver code: rebuild (3.1). A newly sampled input also goes in `CANDIDATES` (train.py), and its measurement noise in `U_NOISE` (relative) or `U_ABS` (absolute) in twin_experiment.py: an input in neither gets no noise in the experiments. |
 | Sensors | `twin/fusion/sensors.json` | from the plant's sensor list (format below), not from make_sensors.py (today's synthetic layout) |
-| Fault-test sensor | `FAULT_ID` in `twin/fusion/twin_experiment.py` | Today `"TC_wall_13m"`. Set one of the plant's `wall_T` ids, or the experiment stops with a ValueError in part (c). |
+| Fault-test sensor | nothing to set | twin_experiment.py part (c) and the service's synthetic plant put their fault on the middle `wall_T` sensor of sensors.json (today TC_wall_13m). Without one, twin_experiment.py stops at the start, before part (a), with a message. Its figure shows the calibration parameter the fault moved most. |
 | Model error | `model_sigma` in `Twin.__init__` (twin.py) | Extra model error per sensor id or kind, `{"wall_T": 15.0}`, in the sensor's unit, e.g. from the ROM residuals at the sensors (`rom/study/step4_errbars.py`). A default set in `__init__` reaches both server.py and twin_experiment.py. |
 | Response time | `tau_u` in `Twin.__init__` (twin.py; s, default 3600) | Fit it from plant step tests: the first-order time constant of the readings after an input step. A plant lag within a factor of 2 of `tau_u` is tolerated. Fast sensors (lag ~0: blast pressure, top gas) are outside that band and get flagged for 1-3 h after input steps (trial_report.md, `--lag 0`). Test: the 3.7 trial with `--lag <tau_u in min>` should give 0 false flags, as `--lag 60` does with today's 1 h. |
 | Plant data feed | `main()` in `twin/service/server.py` | Add a historian reader (below) beside `Plant(...)` (plant_replay.py), behind a new option: 3.7 and the 3.8 self-test need the synthetic plant and its scripted fault. |

@@ -41,7 +41,9 @@ convergence tolerance). Do NOT filter on `n_warnings`: its energy-transient
 warning fires at 1 %, so most converged cases carry one warning (case 0: 1.8 %).
 Report how many cases each filter removes.
 
-Calibration parameters (sampled per case; the fusion step estimates them online):
+Calibration parameters (sampled per case; the fusion step estimates them online). Their names and ranges are
+`CAL` in `twin/data/generate.py`, the only copy: merge.py writes the `cal_*` columns from it, train.py takes every
+`cal_*` column as an input, and twin.py takes its prior ranges from it. This table only documents today's values:
 
 | column | range | meaning |
 |---|---|---|

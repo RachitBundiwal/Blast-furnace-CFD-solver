@@ -1,6 +1,8 @@
 """Twin experiment: the solver's TEST cases (case_id % 5 == 0) play the plant; the Twin only sees noisy sensors.
-    python twin/data/merge.py && python twin/fusion/twin_experiment.py
-(a) static: estimate cal from the prior, (b) tracking: step change to another case, (c) fault: +80 K on one wall TC.
+    python twin/data/merge.py
+    python twin/fusion/twin_experiment.py
+(a) static: estimate cal from the prior, (b) tracking: step change to another case, (c) fault: +80 K on the middle
+wall TC of sensors.json.
 Writes twin/fusion/experiment_report.md and twin/fusion/figs/*.png.
 --rom-truth: the ROM itself plays the plant (perfect model), to separate filter behaviour from ROM error;
 writes experiment_report_romtruth.md and figs/romtruth_*.png.
@@ -20,7 +22,7 @@ EVAL = {"T_solid_C": "K", "T_gas_C": "K", "P_bar": "bar", "x_CO": "-"}
 U_NOISE = {"in_blast_rate_Nm3_min": 0.01, "in_coke_rate_kg_s": 0.01, "in_ore_rate_kg_s": 0.01,
            "in_flux_rate_kg_s": 0.02, "in_pci_kg_tHM": 0.03, "in_moisture_g_Nm3": 0.05}   # relative
 U_ABS = {"in_blast_temp_C": 5.0, "in_o2_enrich": 0.002, "in_top_pressure_Pa": 1000.0}
-FAULT_ID, BIAS, T_FAULT = "TC_wall_13m", 80.0, 12
+BIAS, T_FAULT = 80.0, 12
 ROM_TRUTH = "--rom-truth" in sys.argv
 FIG, TAG = os.path.join(HERE, "figs"), "romtruth_" if ROM_TRUTH else ""
 
@@ -45,13 +47,19 @@ def as_rom_truth(rom, case):
     return {"id": case["id"], "row": row, "fields": {f: p["fields"][f][0] for f in rom.fields}}
 
 
+def fault_id(sensors):                           # the middle wall TC, as the service's plant_replay.py picks it
+    wall = [s["id"] for s in sensors if s["kind"] == "wall_T"]
+    assert wall, "the fault test (c) needs a wall_T sensor in sensors.json"
+    return wall[len(wall) // 2]
+
+
 def measure(tw, case, rng, k, bias=None):
     u = {n: v * (1 + rng.normal(0, U_NOISE[n])) if n in U_NOISE else v + rng.normal(0, U_ABS.get(n, 0.0))
          for n, v in case["row"].items() if n.startswith("in_")}
     yt = tw.observe(case["fields"], {s["kpi"]: case["row"][s["kpi"]] for s in tw.sensors if "kpi" in s})
     y = {s["id"]: v + rng.normal(0, s["sigma"]) for s, v in zip(tw.sensors, yt)
          if s["kind"] != "tap" or k % TAP == TAP - 1}
-    if bias and FAULT_ID in y: y[FAULT_ID] += bias
+    if bias and (f := fault_id(tw.sensors)) in y: y[f] += bias
     return u, y
 
 
@@ -98,7 +106,8 @@ def sensitivity(rom, tw, x0):
 def plot_cal(tw, rec, path, title):
     t = np.array([r["t"] for r in rec]) / 3600
     m, s, tr = (np.array([r[k] for r in rec]) for k in ("mean", "std", "true"))
-    fig, ax = plt.subplots(1, len(tw.cal), figsize=(18, 3.2))
+    fig, ax = plt.subplots(1, len(tw.cal), figsize=(18, 3.2), squeeze=False)
+    ax = ax[0]                                                                  # a row of axes, also for one parameter
     for i, c in enumerate(tw.cal):
         ax[i].fill_between(t, m[:, i] - 2 * s[:, i], m[:, i] + 2 * s[:, i], color="C0", alpha=0.25, label="±2σ")
         ax[i].plot(t, m[:, i], "C0", label="estimate")
@@ -119,6 +128,7 @@ def table(head, rows):
 def main():
     os.makedirs(FIG, exist_ok=True)
     rom = load_rom()
+    fault_id(Twin(rom, os.path.join(HERE, "sensors.json")).sensors)   # fail fast, not after (a) and (b)
     cases, mask = load_truth()
     if not cases: return print("no test cases yet")
     if ROM_TRUTH: cases = [as_rom_truth(rom, c) for c in cases]
@@ -200,10 +210,10 @@ def main():
     rep.append("\n## Identifiability\n\nSignal-to-noise of a full-range change of each parameter: "
                "|Δ reading| / sqrt(σ_sensor² + σ_ROM²), combined over all sensors (ROM, mid-point inputs). "
                ">> 1 means the sensors can see it.\n\n")
-    rep.append(table(["parameter", "combined SNR", "best sensor (SNR)", "by kind: pressure / wall_T / top_gas / probe / tap"],
+    ks = list(dict.fromkeys(kinds))                                             # the sensor kinds, in sensors.json order
+    rep.append(table(["parameter", "combined SNR", "best sensor (SNR)", "by kind: " + " / ".join(ks)],
                      [[c[4:], f"{snr[i]:.1f}", f"{ids[int(np.argmax(sens[i]))]} ({sens[i].max():.1f})",
-                       " / ".join(f"{np.sqrt((sens[i][[k == kk for k in kinds]] ** 2).sum()):.1f}"
-                                  for kk in ("pressure", "wall_T", "top_gas", "burden_probe", "tap"))]
+                       " / ".join(f"{np.sqrt((sens[i][[k == kk for k in kinds]] ** 2).sum()):.1f}" for kk in ks)]
                       for i, c in enumerate(tw.cal)]))
     verdict = ["identifiable" if eN[:, i].mean() < 0.5 * prior_err[:, i].mean() and shrink[i] < 0.6 else
                "weakly identifiable" if shrink[i] < 0.85 else "not identifiable" for i in range(len(tw.cal))]
@@ -233,14 +243,14 @@ def main():
 
     # (c) fault on one wall thermocouple, same seeds as (a)
     F = [run(rom, [c], mask, seed=n, bias=BIAS) for n, c in enumerate(cases)]
-    fi = ids.index(FAULT_ID)
+    fi = ids.index(fault_id(tw.sensors))
     first = [next((x["t"] for x in r[2] if x["sensors"][fi]["fault"]), None) for r in F]
     false = [sum(any(s["fault"] for j, s in enumerate(x["sensors"]) if j != fi) for x in r[2]) for r in F]
     false0 = [sum(any(s["fault"] for s in x["sensors"]) for x in r[2]) for r in S]
     dcal = np.array([abs(f[2][-1]["mean"] - s[2][-1]["mean"]) / s[2][-1]["std"] for f, s in zip(F, S)])
     efault = np.array([abs(r[2][-1]["mean"] - r[2][-1]["true"]) for r in F]) / rng_
     det = [(t - T_FAULT * DT) / 60 for t in first if t is not None]
-    rep.append(f"\n## (c) Fault: +{BIAS:.0f} K bias on {FAULT_ID} from t = {T_FAULT * DT / 3600:.0f} h\n\n"
+    rep.append(f"\n## (c) Fault: +{BIAS:.0f} K bias on {ids[fi]} from t = {T_FAULT * DT / 3600:.0f} h\n\n"
                f"- flagged in {len(det)} / {len(F)} cases; detection delay "
                f"{(f'median {np.median(det):.0f} min, max {max(det):.0f} min' if det else 'n/a')}\n"
                f"- steps with any other sensor flagged: {np.mean(false):.1f} per 36-step run "
@@ -251,7 +261,7 @@ def main():
     r = F[best][2]
     t = np.array([x["t"] for x in r]) / 3600
     fig, ax = plt.subplots(1, 2, figsize=(11, 3.5))
-    ax[0].plot(t, [x["sensors"][fi]["z_score"] for x in r], "C3", label=FAULT_ID)
+    ax[0].plot(t, [x["sensors"][fi]["z_score"] for x in r], "C3", label=ids[fi])
     for j in range(len(ids)):
         if kinds[j] == "wall_T" and j != fi:
             ax[0].plot(t, [x["sensors"][j]["z_score"] for x in r], "C0", alpha=0.3, lw=0.8)
@@ -261,11 +271,11 @@ def main():
     if fl: ax[0].axvspan(min(fl), t[-1], color="C3", alpha=0.1, label="flagged")
     ax[0].set(title="innovation z-score (other wall TCs blue)", xlabel="t [h]")
     ax[0].legend(fontsize=8)
-    i = tw.cal.index("cal_bed_wall_h_contact")
+    i = int(np.argmax(dcal[best]))                               # the calibration parameter the fault moved most
     for lab, rr, col in (("with fault", r, "C3"), ("fault-free", S[best][2], "C0")):
         ax[1].plot(t, [x["mean"][i] for x in rr], col, label=lab)
     ax[1].axhline(r[0]["true"][i], color="k", ls="--", label="truth")
-    ax[1].set(title="bed_wall_h_contact estimate", xlabel="t [h]")
+    ax[1].set(title=f"{tw.cal[i][4:]} estimate (moved most by the fault)", xlabel="t [h]")
     ax[1].legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(os.path.join(FIG, TAG + "fault.png"), dpi=110)
