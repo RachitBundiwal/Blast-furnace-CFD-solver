@@ -195,20 +195,30 @@ namespace BFTwin.Runtime
             if (v.Meta == null) return;
             var cam = Orbit.Cam;
             var mouse = Event.current.mousePosition;                    // GUI units (matrix applied)
-            float edge = Panel + 2 * Pad;
+            float edge = Panel + 2 * Pad, h = Screen.height / s;
             if (!v.ThreeD && mouse.x > edge && mouse.x < w - edge)
             {
                 var p = cam.ScreenToWorldPoint(new Vector3(mouse.x * s, Screen.height - mouse.y * s, cam.nearClipPlane));
                 if (v.Sample(Mathf.Abs(p.x), p.y, out var value))
-                    GUI.Label(new Rect(mouse.x + 16, mouse.y + 12, 320, 22), $"r {Names.Fmt(Mathf.Abs(p.x))} m  z {Names.Fmt(p.y)} m   {Names.Fmt(value)} {v.Unit}", text);
+                    Label(mouse, 16, 12, $"r {Names.Fmt(Mathf.Abs(p.x))} m  z {Names.Fmt(p.y)} m   {Names.Fmt(value)} {v.Unit}", text, w, h);
             }
             for (int k = 0; k < v.Markers.Length; k++)
             {
                 var x = v.Meta.Sensors[k];
                 if (float.IsNaN(v.Markers[k].x) || v.ReadingOf(x.Id)?.Fault != true) continue;
                 var sp = cam.WorldToScreenPoint(v.transform.TransformPoint(v.Markers[k]));
-                if (sp.z > 0) GUI.Label(new Rect(sp.x / s + 12, (Screen.height - sp.y) / s - 11, 200, 22), x.Id + " FAULT", red);
+                if (sp.z > 0) Label(new Vector2(sp.x / s, h - sp.y / s), 12, -11, x.Id + " FAULT", red, w, h);
             }
         }
+
+        static void Label(Vector2 a, float dx, float dy, string label, GUIStyle style, float w, float h) =>
+            GUI.Label(Beside(a, style.CalcSize(new GUIContent(label)), dx, dy, w, h), label, style);
+
+        /// <summary>Rect of the given size dx right of anchor a and dy below it, on the other side of a where it would reach the right
+        /// panel or the bottom, kept between the panels and on screen (w x h GUI units).</summary>
+        static Rect Beside(Vector2 a, Vector2 size, float dx, float dy, float w, float h) =>
+            new Rect(Side(a.x, dx, size.x, Panel + 2 * Pad, w - Panel - 2 * Pad), Side(a.y, dy, size.y, 0, h), size.x, size.y);
+
+        static float Side(float a, float d, float size, float lo, float hi) => Mathf.Clamp(a + d + size > hi ? a - d - size : a + d, lo, Mathf.Max(lo, hi - size));
     }
 }

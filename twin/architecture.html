@@ -4,15 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Blast furnace twin architecture</title>
-<meta name="claude:search" content="Architecture document for a blast-furnace digital twin built on a 2D CFD solver. Shows the offline pipeline that trains a fast surrogate model, the online ensemble Kalman filter that fuses plant sensors with it, and the WebSocket service that feeds a Unity 3D viewer. Engineering datasheet style with system diagrams, a furnace cross-section with sensor positions, interface specs and a roadmap.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<meta name="claude:search" content="Architecture document for a blast-furnace digital twin built on a 2D CFD solver. Shows the offline pipeline that trains a fast surrogate model, the online ensemble Kalman filter that fuses plant sensors with it, and the WebSocket service that feeds a Unity 3D viewer, with test results. Engineering datasheet style with system diagrams, a furnace cross-section with sensor positions, interface specs, known limits and next steps.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d12,#e6eaf6);--soft:light-dark(#4a5163,#a3abc2);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#c9d2ee,#2a3352);--co:light-dark(#1240e0,#7b97ff);--hot:light-dark(#d9480f,#ff8a4c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0 0 .5em}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0 0 .5em}
 h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,32px);margin-top:.2em}h3{font-size:19px}
 p{max-width:70ch;margin:0 0 1em}
 .band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
@@ -30,7 +28,7 @@ svg{display:block;width:100%;height:auto}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:8px 0 6px}
 .figs div{background:var(--bg);padding:14px 16px}
 .zone .figs div{background:var(--zone)}
-.figs b{display:block;font:600 28px/1.1 "Space Grotesk",Inter,sans-serif;color:var(--co)}
+.figs b{display:block;font:600 28px/1.1 "Space Grotesk",Inter,system-ui,sans-serif;color:var(--co)}
 .figs span{font-size:14px;color:var(--soft)}
 table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
@@ -38,23 +36,23 @@ th{font-size:13px;color:var(--soft);font-weight:600}
 td code{font-size:13px}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;counter-reset:s;margin:10px 0}
 .steps div{border-top:3px solid var(--co);padding-top:10px;font-size:15px}
-.steps b{display:block;font-family:"Space Grotesk",Inter,sans-serif;font-size:17px;margin-bottom:4px}
+.steps b{display:block;font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:17px;margin-bottom:4px}
 .bar{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) minmax(0,7em);gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
 .bar i{display:block;height:12px;background:var(--line);position:relative}
 .bar i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--co)}
 .bar.hot i::after{background:var(--hot)}
 .bar small{color:var(--soft)}
-.ok{color:var(--co);font-weight:600}.warn{color:var(--hot);font-weight:600}
+.ok{color:var(--co);font-weight:600}.warn{color:var(--hot);font-weight:600}.nw{white-space:nowrap}
 .code{position:relative;background:var(--zone);border:1px solid var(--line);padding:14px 16px;margin:0 0 16px}
 .zone .code{background:var(--bg)}
-.code button{position:absolute;top:8px;right:8px;font:600 13px Inter,sans-serif;padding:8px 12px;min-height:36px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.code button{position:absolute;top:8px;right:8px;font:600 13px Inter,system-ui,sans-serif;padding:8px 12px;min-height:36px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .code button:focus-visible,nav a:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 .k{fill:var(--zone);stroke:currentColor;stroke-width:1.3}
 .kc{fill:var(--zone);stroke:var(--co);stroke-width:2.4}
-.t{font:600 14px Inter,sans-serif;fill:currentColor}
-.s{font:12px Inter,sans-serif;fill:var(--soft)}
-.l{font:600 12px Inter,sans-serif;fill:var(--co)}
+.t{font:600 14px Inter,system-ui,sans-serif;fill:currentColor}
+.s{font:12px Inter,system-ui,sans-serif;fill:var(--soft)}
+.l{font:600 12px Inter,system-ui,sans-serif;fill:var(--co)}
 .a{stroke:currentColor;stroke-width:1.4;fill:none}
 .ah{stroke:var(--co);stroke-width:2;fill:none}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}.bar{grid-template-columns:minmax(0,1fr) minmax(0,5em)}.bar i{grid-column:1/-1;order:3}}
@@ -66,8 +64,8 @@ ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 <header class="band">
 <div class="wrap">
 <h1>Blast furnace twin architecture</h1>
-<p>A 47-second CFD solve is too slow to follow a running furnace, so the twin splits the work. Offline, the bf2d solver runs hundreds of operating points and a surrogate model (ROM) learns them. Online, an ensemble Kalman filter runs that surrogate 64 times per step against live sensors, estimates the five uncertain physics parameters, and streams fused 2D fields with error bars to a Unity client over WebSocket.</p>
-<p>Status on 21 December 2026: every backend part is built and tested. The training data is 50 of 400 cases, and accuracy is limited by data volume until it finishes.</p>
+<p>A 47-second CFD solve is too slow to follow a running furnace, so the twin splits the work. Offline, the bf2d solver runs hundreds of operating points and a surrogate model (ROM) learns them. Online, an ensemble Kalman filter runs that surrogate 64 times per step against live sensors, estimates the five uncertain physics parameters, and streams fused 2D fields with error bars to a Unity viewer over WebSocket.</p>
+<p>Status on 28 December 2026: the proof of concept is complete, from solver data to the Unity viewer, on branch digital-twin-poc. Accuracy is now limited by the surrogate's error, which more cases reduce only a little. Next: calibrate the solver against plant data (due about 31 December), fix its lower zone, then rerun the whole cycle on the real furnace geometry.</p>
 <nav class="scroll"><a href="#system">System</a><a href="#data">Data</a><a href="#rom">Surrogate</a><a href="#fusion">Fusion</a><a href="#service">Service</a><a href="#unity">Unity</a><a href="#plant">Plant path</a><a href="#status">Status</a><a href="#risks">Risks</a></nav>
 </div>
 </header>
@@ -87,10 +85,10 @@ ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 <g>
 <rect class="k" x="20" y="80" width="140" height="70"/><text class="t" x="90" y="110" text-anchor="middle">generate.py</text><text class="s" x="90" y="130" text-anchor="middle">8 runs in parallel</text>
 <rect class="k" x="190" y="80" width="140" height="70"/><text class="t" x="260" y="110" text-anchor="middle">bf2d_run.exe</text><text class="s" x="260" y="130" text-anchor="middle">C++ CFD, 24 × 60</text>
-<rect class="k" x="360" y="80" width="140" height="70"/><text class="t" x="430" y="110" text-anchor="middle">runs/case_k</text><text class="s" x="430" y="130" text-anchor="middle">400 cases</text>
+<rect class="k" x="360" y="80" width="140" height="70"/><text class="t" x="430" y="110" text-anchor="middle">runs/case_k</text><text class="s" x="430" y="130" text-anchor="middle">460 cases</text>
 <rect class="k" x="530" y="80" width="140" height="70"/><text class="t" x="600" y="110" text-anchor="middle">merge.py</text><text class="s" x="600" y="130" text-anchor="middle">checks, packs</text>
 <rect class="k" x="700" y="80" width="140" height="70"/><text class="t" x="770" y="110" text-anchor="middle">dataset</text><text class="s" x="770" y="130" text-anchor="middle">cases.csv, fields.npz</text>
-<rect class="k" x="870" y="80" width="140" height="70"/><text class="t" x="940" y="110" text-anchor="middle">train.py</text><text class="s" x="940" y="130" text-anchor="middle">POD + Gaussian process</text>
+<rect class="k" x="870" y="80" width="140" height="70"/><text class="t" x="940" y="110" text-anchor="middle">train.py</text><text class="s" x="940" y="130" text-anchor="middle" style="font-size:11px">POD + Gaussian process</text>
 <rect class="kc" x="1040" y="80" width="140" height="70"/><text class="t" x="1110" y="110" text-anchor="middle">model.pkl</text><text class="s" x="1110" y="130" text-anchor="middle">the surrogate</text>
 </g>
 <g class="a" marker-end="url(#ar)"><path d="M162 115H188"/><path d="M332 115H358"/><path d="M502 115H528"/><path d="M672 115H698"/><path d="M842 115H868"/><path d="M1012 115H1038"/></g>
@@ -98,20 +96,20 @@ ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 <text x="90" y="172">seed + 5 calibration</text><text x="90" y="187">values per case</text>
 <text x="260" y="172">--sweep 1, closes to a</text><text x="260" y="187">hot-metal target</text>
 <text x="430" y="172">fields + KPIs,</text><text x="430" y="187">5 to 40 min each</text>
-<text x="600" y="172">converged,</text><text x="600" y="187">transient ≤ 3 %</text>
-<text x="770" y="172">18 inputs, 17 fields,</text><text x="770" y="187">17 KPIs</text>
-<text x="940" y="172">every 5th case</text><text x="940" y="187">held out for tests</text>
+<text x="600" y="172">keeps finished runs,</text><text x="600" y="187">adds dP, hearth drift</text>
+<text x="770" y="172">18 inputs, 22 fields,</text><text x="770" y="187">17 KPIs</text>
+<text x="940" y="172">403 usable, 358 settled:</text><text x="940" y="187">288 train, 70 test</text>
 </g>
 <path d="M0 225H1200" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="6 6"/>
 <path class="ah" d="M1110 194V240H400V296" marker-end="url(#ac)"/>
 <text class="l" x="408" y="270">loaded at start-up</text>
 <text class="t" x="620" y="318" style="font-size:16px">Online: runs the twin</text>
 <text class="s" x="620" y="338">one step per sensor interval (1 to 10 min), about 0.1 s of compute</text>
-<rect class="kc" x="300" y="300" width="200" height="60"/><text class="t" x="400" y="326" text-anchor="middle">ROM.predict()</text><text class="s" x="400" y="346" text-anchor="middle">64 members in ~23 ms</text>
+<rect class="kc" x="300" y="300" width="200" height="60"/><text class="t" x="400" y="326" text-anchor="middle">ROM.predict()</text><text class="s" x="400" y="346" text-anchor="middle">100 rows in 48 ms</text>
 <rect class="kc" x="300" y="420" width="200" height="74"/><text class="t" x="400" y="448" text-anchor="middle">Twin.step()</text><text class="s" x="400" y="466" text-anchor="middle">ensemble Kalman filter</text><text class="s" x="400" y="482" text-anchor="middle">estimates 5 parameters</text>
 <rect class="k" x="20" y="420" width="190" height="74"/><text class="t" x="115" y="448" text-anchor="middle">Plant data</text><text class="s" x="115" y="466" text-anchor="middle">historian, OPC UA, read-only</text><text class="s" x="115" y="482" text-anchor="middle">today: plant_replay.py</text>
 <rect class="k" x="620" y="420" width="190" height="74"/><text class="t" x="715" y="448" text-anchor="middle">server.py</text><text class="s" x="715" y="466" text-anchor="middle">tick loop + WebSocket</text><text class="s" x="715" y="482" text-anchor="middle">ws://host:8765</text>
-<rect class="k" x="930" y="385" width="250" height="56"/><text class="t" x="1055" y="409" text-anchor="middle">Unity client</text><text class="s" x="1055" y="428" text-anchor="middle">3D furnace, live fields, KPIs</text>
+<rect class="k" x="930" y="385" width="250" height="56"/><text class="t" x="1055" y="409" text-anchor="middle">Unity viewer</text><text class="s" x="1055" y="428" text-anchor="middle">2D section, 3D cutaway, what-if</text>
 <rect class="k" x="930" y="470" width="250" height="56"/><text class="t" x="1055" y="494" text-anchor="middle">viewer.html</text><text class="s" x="1055" y="513" text-anchor="middle">browser check, no install</text>
 <g class="a" marker-end="url(#ar)">
 <path d="M212 457H298"/><path d="M360 418V362"/><path d="M440 362V418"/><path d="M502 457H618"/>
@@ -128,15 +126,15 @@ ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 <text x="820" y="533" text-anchor="middle">same state, every tick</text>
 </g>
 </svg>
-<figcaption>The only thing the two loops share is model.pkl. u is the 13 measured operating inputs, y is the 26 sensor readings. The plant feed is synthetic today; in the plant the same arrow comes from the historian. The dashed arrow is the client's request path: what-if inputs, and which fields to stream.</figcaption>
+<figcaption>The only thing the two loops share is model.pkl. u is the 13 measured operating inputs, which the twin averages over 1 h because the furnace responds over hours; y is the 26 sensor readings. The plant feed is synthetic today; in the plant the same arrow comes from the historian. The dashed arrow is the client's request path: what-if inputs, and which fields to stream.</figcaption>
 </figure>
 </div>
 <div class="figs">
 <div><b>18</b><span>surrogate inputs: 13 operating, 5 calibration</span></div>
 <div><b>1,231</b><span>active cells per field on the 24 × 60 mesh</span></div>
 <div><b>26</b><span>sensors in the layout</span></div>
-<div><b>~80 ms</b><span>per twin step, 64 ensemble members</span></div>
-<div><b>~44 kB</b><span>per streamed state with 5 fields</span></div>
+<div><b>76 ms</b><span>median twin step, 64 ensemble members</span></div>
+<div><b>43 kB</b><span>per streamed state with 5 fields</span></div>
 </div>
 </div>
 </section>
@@ -147,8 +145,8 @@ ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 <div class="grid">
 <div>
 <p><code>twin/data/generate.py</code> runs each case as its own one-case sweep, <code>bf2d_run --sweep 1 --sweep-seed 1000+k</code>, so cases run in parallel and an interrupted run resumes where it stopped. The solver's sweep draws the operating point (blast, O₂, moisture, PCI, coke rate, productivity, ore Fe, O/C at centre and wall, ore and coke size, slag basicity, hot-metal target), sizes the blast from the element balance, and closes the case to its hot-metal target. On top of that, generate.py draws the five calibration parameters by Latin hypercube, because the solver keeps them fixed.</p>
-<p><code>merge.py</code> keeps the finished cases (the log says "sweep complete") and writes <code>cases.csv</code> (one row per case: inputs, calibration, KPIs) and <code>fields.npz</code> (17 fields on the r-z grid, NaN outside the furnace).</p>
-<p>Fixed split: <b>case_id % 5 == 0 is a test case</b> and the surrogate never trains on it. The fusion test uses those cases as the "real furnace", so the surrogate's own error is part of every test. Kept cases have converged and changed by 3 % or less at the end (the solver's convergence tolerance).</p>
+<p><code>merge.py</code> keeps the finished cases (the log says "sweep complete") and writes <code>cases.csv</code> (one row per case: inputs, calibration, KPIs, and how far the pressure drop and hearth liquid temperature still moved over the last 2,000 iterations) and <code>fields.npz</code> (22 fields on the r-z grid, NaN outside the furnace).</p>
+<p>Fixed split: <b>case_id % 5 == 0 is a test case</b> and the surrogate never trains on it. The fusion test uses those cases as the "real furnace", so the surrogate's own error is part of every test. Of 460 cases, 403 are usable (converged, energy transient within the solver's 3 % tolerance; 57 did not converge) and 358 of those settled (pressure drop within 0.05 bar, hearth liquid within 20 K over those iterations): 288 train the surrogate and 70 test it.</p>
 </div>
 <div>
 <h3>Calibration parameters</h3>
@@ -174,25 +172,27 @@ ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 <div class="grid">
 <div>
 <div class="steps">
-<div><b>Compress</b>Each field's snapshots are reduced by POD (SVD) to the modes holding 99.5 % of the variance, at most 20.</div>
-<div><b>Learn</b>Gaussian processes (Matern 5/2, one length scale per input) map the 18 scaled inputs to the mode coefficients and to each KPI.</div>
-<div><b>Predict</b>Rebuild the fields from the predicted coefficients; the uncertainty combines mode uncertainty and the energy of the dropped modes.</div>
+<div><b>Compress</b>Each field's snapshots are reduced by POD (SVD) to the modes holding 99.5 % of the variance, at most 20; most fields hit that cap.</div>
+<div><b>Learn</b>Gaussian processes (Matern 5/2, one length scale per input, a fitted noise term for the solver's scatter) map the 18 scaled inputs to the mode coefficients and to each KPI.</div>
+<div><b>Predict</b>Rebuild the fields from the predicted coefficients; the uncertainty combines mode uncertainty and the energy of the dropped modes, scaled so the training cases' leave-one-out errors have unit z-score.</div>
 </div>
 <p>Means are clipped to the training range, and outside the training box the prediction falls back toward the mean with a larger std. The model file holds only arrays, and it is replaced atomically, so the live service can reload it safely.</p>
-<p>Files: <code>rom/rom.py</code> (class ROM), <code>train.py</code>, <code>evaluate.py</code> (writes eval_report.md and solver / ROM / difference maps).</p>
+<p>Files: <code>rom/rom.py</code> (class ROM), <code>train.py</code>, <code>evaluate.py</code> (writes eval_report.md and solver / ROM / difference maps), <code>study/run_all.py</code> (the model study: none of five other model families did significantly better than the Gaussian process).</p>
 </div>
 <div>
-<h3>Accuracy today, 21 training cases</h3>
+<h3>Accuracy on 70 test cases, 288 training cases</h3>
 <table class="stack">
 <thead><tr><th>Output</th><th>Test error</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>Production, coke rate, top H₂</td><td>R² 0.98 to 0.99</td><td class="ok">learned</td></tr>
-<tr><td>Temperature fields</td><td>RMSE 112 °C, up to 600 °C at fronts</td><td class="warn">rough</td></tr>
-<tr><td>Hot-metal T, pressure drop, top-gas T</td><td>no better than the mean yet</td><td class="warn">needs data</td></tr>
-<tr><td>Speed</td><td>100 predictions in 23 ms</td><td class="ok">meets target</td></tr>
+<tr><td>Production, coke rate, fuel rate, top-gas T, top H₂</td><td>R² 0.99 to 1.00</td><td class="ok">learned</td></tr>
+<tr><td>[Si], pressure drop, top CO and CO₂, heat loss</td><td>R² 0.90 to 0.97</td><td class="ok">good</td></tr>
+<tr><td>Temperature fields</td><td>RMSE 94 °C, up to 670 °C at fronts</td><td class="warn">rough</td></tr>
+<tr><td>Hot-metal T, cohesive zone top and bottom</td><td>R² 0.51 to 0.76; hot-metal T RMSE 17 °C</td><td class="warn">weak</td></tr>
+<tr><td>Error bars</td><td>90 to 99 % of test values within ±2 std</td><td class="ok">honest</td></tr>
+<tr><td>Speed</td><td>100 predictions in 48 ms</td><td class="ok">meets target</td></tr>
 </tbody>
 </table>
-<p style="margin-top:12px">With 21 cases in 18 dimensions this is expected. Retraining at about 150 and at 400 cases is one command; its error bars are also too narrow today, so the filter widens them (×2).</p>
+<p style="margin-top:12px">More cases helped so far (hot-metal T R² −0.27 at 72 cases, 0.51 at 288), but the learning curve expects 1,000 more generated cases to cut the temperature-field error only from 94 to 92 °C, and hot-metal T's from 17 to 13 °C. The filter still doubles the error bars, because the surrogate's error is a bias shared by neighbouring sensors, not noise.</p>
 </div>
 </div>
 </div>
@@ -220,37 +220,38 @@ ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 <figcaption>Drawn to scale from the solver geometry (28 m high, hearth radius 4.5 m, belly 5.4 m). Each field sensor reads the nearest active cell. Pressure taps are drawn on the left wall and thermocouples on the right only to keep the drawing clear; the model is axisymmetric.</figcaption>
 </figure>
 <div>
-<p>The filter's state is the five calibration parameters, held by 64 ensemble members in logit space of their ranges so that no member leaves its physical range. The operating inputs are not estimated: they are measured, and each member reads them with its own small noise.</p>
+<p>The filter's state is the five calibration parameters, held by 64 ensemble members in logit space of their ranges so that no member leaves its physical range. The operating inputs are not estimated: they are measured, and each member reads them with its own small noise. The twin averages them over 1 h (tau_u) before the steady-state surrogate sees them, because the furnace responds over hours; a plant that responds 2× faster or slower is tolerated.</p>
 <h3>One step of Twin.step(u, y, t)</h3>
 <div class="steps">
 <div><b>Drift</b>Each member's parameters take a small random-walk step (0.15 logit per √hour), so slow changes can be followed.</div>
-<div><b>Forecast</b>64 members → one batched ROM.predict call.</div>
+<div><b>Forecast</b>64 members → one batched ROM.predict call on the averaged inputs; one more on inputs averaged over 30 min and 2 h gives the lag error.</div>
 <div><b>Observe</b>Read each member's prediction at the 26 sensors.</div>
-<div><b>Check</b>A sensor is left out if |z| > 4 against the ensemble spread, or against its own recent baseline (the jump test). After 3 strikes it is flagged.</div>
-<div><b>Update</b>Square-root ensemble transform Kalman update. Error budget: sensor σ² plus (2 × ROM std)², with ROM error counted once per hour, not once per step.</div>
+<div><b>Check</b>A sensor is left out if <span class="nw">|z| > 4</span> against the predicted spread, or against its own 20-min baseline (the jump test, with a noise floor and a lag allowance). Flagged after 3 strikes; after 6 h a lasting shift becomes the new baseline. If over a quarter fail at once, the plant changed: baselines restart, but faults the lag cannot explain stay flagged.</div>
+<div><b>Update</b>Square-root ensemble transform Kalman update. Error budget: sensor σ² plus (2 × ROM std)² plus the lag error, with the model error counted once per hour, not once per step.</div>
 <div><b>Publish</b>Fused fields = ensemble mean; σ = spread plus the inflated ROM std. KPIs, sensor table, faults.</div>
 </div>
 </div>
 </div>
-<h3 style="margin-top:28px">Proof against held-out solver cases</h3>
+<h3 style="margin-top:28px">Proof against 70 held-out solver cases</h3>
 <div class="figs">
-<div><b>−41 %</b><span>temperature-field error, 146 → 87 K</span></div>
-<div><b>−32 %</b><span>pressure-field error</span></div>
-<div><b>5 of 5</b><span>80 K thermocouple faults flagged within 20 min, no false alarms</span></div>
-<div><b>−84 %</b><span>field error when the surrogate is the plant: the filter itself works</span></div>
+<div><b>−18 %</b><span>temperature-field error, 100 → 83 K, below the surrogate at the true calibration (86 K)</span></div>
+<div><b>−56 %</b><span>pressure-field error</span></div>
+<div><b>67 of 70</b><span>+80 K thermocouple faults flagged, median 20 min</span></div>
+<div><b>24 K</b><span>temperature-field error, from 54 K, when the surrogate is the plant: the filter itself works</span></div>
 </div>
-<p>Results from 5 test cases with the 21-case surrogate (twin_experiment.py). Calibration values are not yet recovered against the real solver, because the surrogate's error (about 105 K) is larger than their effect; for now they act as correction knobs for the surrogate.</p>
+<p>Each test case runs 6 h in 10-min steps from the prior (twin_experiment.py). Only ore-layer voidage is clearly recovered (error 0.24 → 0.06 of its range); the other four stay near the prior (0.22 to 0.25). Their signal is weak (below), and the surrogate's fixed bias at each operating point pulls the filter toward the calibration that fits the surrogate best, so for now they act partly as correction knobs. A fault costs little: 0.6 steps per run flag another sensor (1.0 without the fault) and the calibration moves 0.01 σ.</p>
 <h3>What the sensors can see</h3>
 <table class="stack">
 <thead><tr><th>Parameter</th><th>Signal-to-noise</th><th>Seen by</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>Melting temperature</td><td>12.8</td><td>wall thermocouples, probe, pressure, [Si]</td><td class="ok">identifiable</td></tr>
-<tr><td>Ore-layer voidage</td><td>9.5</td><td>blast pressure, stack taps</td><td class="ok">identifiable</td></tr>
-<tr><td>Liquid-coke heat transfer</td><td>5.9</td><td>lower thermocouples, [Si]</td><td class="ok">identifiable</td></tr>
-<tr><td>Softening temperature</td><td>3.8</td><td>mostly the 2-hourly hot-metal temperature</td><td class="warn">weak</td></tr>
-<tr><td>Wall contact heat transfer</td><td>0.2</td><td>none</td><td class="warn">needs stave heat-flux or cooling-water ΔT sensors</td></tr>
+<tr><td>Ore-layer voidage</td><td>10.6</td><td>blast pressure, stack taps</td><td class="ok">identifiable</td></tr>
+<tr><td>Melting temperature</td><td>3.9</td><td>wall thermocouples, tap samples</td><td class="warn">weak</td></tr>
+<tr><td>Liquid-coke heat transfer</td><td>2.8</td><td>tap samples, wall thermocouples</td><td class="warn">weak</td></tr>
+<tr><td>Wall contact heat transfer</td><td>1.6</td><td>top gas and tap samples, indirectly</td><td class="warn">weak: needs stave heat-flux or cooling-water ΔT sensors</td></tr>
+<tr><td>Softening temperature</td><td>0.5</td><td>hardly any sensor</td><td class="warn">not identifiable</td></tr>
 </tbody>
 </table>
+<p style="margin-top:12px">Signal-to-noise of a full-range change of each parameter, combined over all sensors, with the surrogate's std counted as noise.</p>
 </div>
 </section>
 
@@ -259,28 +260,32 @@ ul{padding-left:1.2em;margin:0 0 1em}li{margin:.25em 0;max-width:70ch}
 <h2>The service streams one state to every client</h2>
 <div class="grid">
 <div>
-<p><code>server.py</code> runs the loop: read the plant (today <code>plant_replay.py</code>: drifting inputs, a hidden softening temperature that falls 30 K, a scripted thermocouple fault at 240 min), call <code>Twin.step</code>, and send the state to all connected clients. Each client has a latest-only mailbox, so a slow client skips states instead of holding anyone up. A failed tick is logged and the last good state stays live. Bad messages get an error reply.</p>
+<p><code>server.py</code> runs the loop: read the plant (today <code>plant_replay.py</code>: drifting and stepped inputs, readings that follow them with a 1 h lag, a hidden softening temperature that falls 30 K, a scripted thermocouple fault at 240 min), call <code>Twin.step</code>, and send the state to all connected clients. Each client has a latest-only mailbox, so a slow client skips states instead of holding anyone up. A failed tick is logged and the last good state stays live. Bad messages get an error reply.</p>
 <ul>
-<li>Tick: 50 to 120 ms with the real surrogate and filter. What-if reply: about 0.03 s.</li>
-<li>meta frame about 9.5 kB once; state about 44 kB with 5 fields (each field 7.7 kB of base64).</li>
-<li>Acceptance test: <code>client_test.py</code>, 24 of 24 checks, re-run by the lead.</li>
-<li>Optional <code>--record</code> writes every state to a JSON-lines file for replay.</li>
+<li>Step per tick: median 76 to 81 ms with the real surrogate and filter, at most 135 to 180 ms.</li>
+<li>meta frame about 10 kB once; state 43 kB with the 5 default fields (each field 7.7 kB of base64).</li>
+<li>Acceptance test: <code>client_test.py</code>, 25 of 25 checks.</li>
+<li><code>--record</code> writes every state and the hidden truth to a JSON-lines file; <code>trial.py</code> scores it.</li>
+<li>10 h trial at 10-min steps with a 1 h plant lag: the fault flagged after 20 min, no false flags on healthy sensors, every calibration truth within 2 std on all ticks. A plant lag of 30 min or 2 h (5-min steps) also gave no false flags.</li>
 </ul>
 </div>
 <div>
 <h3>Protocol, ws://host:8765</h3>
 <div class="code"><button type="button" data-copy="p1">Copy</button><pre id="p1"><code>server → client
-{"type":"meta", "r":[24], "z":[60], "mask":[[0/1]],
+{"type":"meta", "r":[nr], "z":[nz], "mask":[[0/1]],
  "fields":[...], "kpis":[...], "sensors":[{id,kind,r,z,unit}],
- "inputs":[...], "cal":[...], "bounds":{name:[lo,hi]}}     once
-{"type":"state", "t":s, "inputs":{}, "cal_mean":{}, "cal_std":{},
- "kpis_mean":{}, "kpis_std":{},
+ "inputs":[...], "cal":[...], "bounds":{name:[lo,hi]},
+ "default_fields":[...], "field_units":{}, "kpi_units":{}}  once
+{"type":"state", "t":s, "inputs":{}, "inputs_measured":{},
+ "cal_mean":{}, "cal_std":{}, "kpis_mean":{}, "kpis_std":{},
  "fields":{"T_solid_C":"base64 float32 (nz,nr), row 0 = hearth floor"},
  "sensors":[{id,measured,predicted,z_score,fault}]}       every tick
 
 client → server
 {"type":"whatif", "inputs":{"in_blast_temp_C":1200}}  → state-shaped reply
-{"type":"fields", "names":["P_bar","T_solid_C_std"]}  → streamed set</code></pre></div>
+{"type":"fields", "names":["P_bar","T_solid_C_std"]}  → streamed set
+anything invalid → {"type":"error", "message":"..."}, stays connected</code></pre></div>
+<p><code>inputs</code> are what the twin computed with (each measured input averaged over 1 h), <code>inputs_measured</code> the raw readings. A what-if puts its changes, within <code>meta.bounds</code>, on top of <code>inputs</code> and forecasts with the current calibration. Units come from the names (<code>_C</code>, <code>_bar</code>, <code>_pct</code> ...); clients ignore meta keys they do not know.</p>
 </div>
 </div>
 </div>
@@ -289,14 +294,16 @@ client → server
 <section class="band zone" id="unity">
 <div class="wrap">
 <h2>Unity is only the window, never the physics</h2>
-<p>The Unity app holds no model: it draws what the server sends and sends back what-if requests. That keeps one source of truth, lets several clients (control room, laptop, browser) watch the same twin, and means a new surrogate never needs a new Unity build. This is the next build step.</p>
+<p>The viewer holds no model: it draws what the server sends and sends back field choices and what-if requests. That keeps one source of truth, lets several clients (control room, laptop, browser) watch the same twin, and means a new surrogate never needs a new Unity build. It is built: <code>twin/unity/BFTwinViewer</code>, Unity 6 (6000.7.1f1), a Windows player and a WebGL build. In an empty scene a bootstrap creates the camera, viewer and HUD and connects to <code>-twinUrl</code> (default ws://localhost:8765).</p>
 <div class="steps">
-<div><b>Connection</b><code>ClientWebSocket</code> or NativeWebSocket; read meta once, then decode each field: base64 → float[] → a 24 × 60 RFloat Texture2D.</div>
-<div><b>Fields in 3D</b>A shader on the cut-away surface samples the texture at r = √(x² + z²), height y, so the 2D result becomes the furnace's 3D section.</div>
-<div><b>Cohesive zone</b>Marching squares on the softening field gives the zone outline; revolving it gives a 3D shell that moves with the data.</div>
-<div><b>Sensors</b>Markers at their real r, z, coloured by z-score; flagged sensors stand out.</div>
-<div><b>Panels</b>KPIs with ± σ, calibration estimates, trends, and what-if sliders limited by meta.bounds.</div>
+<div><b>Connection</b>Only the newest state is drawn, and it reconnects every 2 s. The Windows player parses messages off the main thread; WebGL uses the browser's WebSocket through a .jslib.</div>
+<div><b>Geometry from meta</b>Mesh, mask, fields, units, sensors and slider bounds all come from meta; a new meta rebuilds everything. Nothing is tied to the 24 × 60 mesh.</div>
+<div><b>2D and 3D</b>A quad per active cell, mirrored about the axis; the 3D cutaway revolves the region with a 90° wedge removed and shows the field on both cut planes.</div>
+<div><b>Cohesive zone</b>Marching squares where <span class="nw">0.05 &lt; softening &lt; 0.995</span> (the solver's rule): lines on the section, an orange surface across the open wedge.</div>
+<div><b>Sensors</b>Markers at their r, z: grey no reading, white ok, amber <span class="nw">|z| > 4</span>, red fault (with its id beside it).</div>
+<div><b>Panels</b>IMGUI: field picker, colour bar, std and what-if toggles, KPIs ± σ; tabs for sensors, what-if sliders within meta.bounds, and calibration.</div>
 </div>
+<p>Three assemblies: Core (protocol, decoding, meshes; plain C#, no UnityEngine), Runtime (viewer, HUD, camera, self-test) and Editor (batch builds). Checks: BFTwinCheck replays a recorded meta and two states (26 of 26 checks pass) or drives a live server; UnityCompileCheck compiles the scripts against the installed editor with Unity's analyzers; <code>trial.py</code> runs the player's self-test. Last self-test (28 December): first state after 1.7 s, 60 fps, what-if reply in 0.07 s, the fault scripted at 60 min shown at 80 min.</p>
 </div>
 </section>
 
@@ -314,22 +321,28 @@ client → server
 
 <section class="band zone" id="status">
 <div class="wrap">
-<h2>Status: backend done, waiting on data</h2>
+<h2>Status and next steps</h2>
 <div>
-<div class="bar"><span>Training data</span><i style="--w:12.5%"></i><small>50 / 400</small></div>
-<div class="bar"><span>Surrogate code</span><i style="--w:100%"></i><small>done</small></div>
+<div class="bar"><span>Solver data</span><i style="--w:100%"></i><small>done</small></div>
+<div class="bar"><span>Surrogate</span><i style="--w:100%"></i><small>done</small></div>
 <div class="bar"><span>Fusion filter + test</span><i style="--w:100%"></i><small>done</small></div>
-<div class="bar"><span>Live service + viewer</span><i style="--w:100%"></i><small>done</small></div>
-<div class="bar hot"><span>Retrain at 150 and 400</span><i style="--w:0%"></i><small>waiting</small></div>
-<div class="bar hot"><span>Unity starter set</span><i style="--w:0%"></i><small>next</small></div>
-<div class="bar hot"><span>Plant connection</span><i style="--w:0%"></i><small>after data</small></div>
+<div class="bar"><span>Live service + trial</span><i style="--w:100%"></i><small>done</small></div>
+<div class="bar"><span>Unity viewer</span><i style="--w:100%"></i><small>done</small></div>
+<div class="bar hot"><span>Plant calibration</span><i style="--w:0%"></i><small>waiting</small></div>
+<div class="bar hot"><span>Solver lower-zone fix</span><i style="--w:0%"></i><small>next</small></div>
+<div class="bar hot"><span>Rerun on the real geometry</span><i style="--w:0%"></i><small>after both</small></div>
+<div class="bar hot"><span>1,000 more cases</span><i style="--w:0%"></i><small>on hold</small></div>
 </div>
-<p style="margin-top:16px">Re-run everything after the data finishes:</p>
+<p style="margin-top:16px">The proof of concept is complete through Unity, on branch <code>digital-twin-poc</code>, where it stays until the rerun. Next come the plant calibration (data due about 31 December) and the solver's lower-zone fix; then the whole cycle reruns on the real furnace geometry. The 1,000 extra cases stay on hold until then (see the learning curve above). How to rerun, step by step: <code>twin/RUNBOOK.md</code>. Once new solver cases are generated, the rest is:</p>
 <div class="code"><button type="button" data-copy="p2">Copy</button><pre id="p2"><code>python twin/data/merge.py
-python twin/rom/train.py && python twin/rom/evaluate.py
-python twin/fusion/twin_experiment.py
-python twin/service/server.py          # then open twin/service/viewer.html
-python twin/service/client_test.py</code></pre></div>
+python twin/rom/train.py
+python twin/rom/evaluate.py
+python twin/fusion/twin_experiment.py      # and again with --rom-truth
+python twin/service/server.py --speed 300   # then open viewer.html or the Unity player
+python twin/service/client_test.py          # in a second shell
+python twin/service/server.py --speed 600 --minutes 600 --record after.jsonl
+python twin/service/trial.py after.jsonl    # scores the 10 h trial
+python twin/unity/trial.py --build          # player build and self-test</code></pre></div>
 </div>
 </section>
 
@@ -339,15 +352,18 @@ python twin/service/client_test.py</code></pre></div>
 <table class="stack">
 <thead><tr><th>Limit</th><th>Effect</th><th>Plan</th></tr></thead>
 <tbody>
-<tr><td>Surrogate error dominates (21 cases)</td><td>Calibration not recovered against solver truth</td><td>Retrain on 400 cases; add cases near the plant's operating point</td></tr>
-<tr><td>Steady-state filter</td><td>Ignores the hours-long lag of burden descent and hearth heat; tap samples treated as current</td><td>Input lags and delays first; the transient solver mode later</td></tr>
+<tr><td>Surrogate error dominates</td><td>Fused temperature maps stay 83 K off; only voidage is recovered; KPI bands never drop below 2 × the surrogate's std (hot-metal T 32 °C)</td><td>Fix and calibrate the solver, then retrain; more cases alone help little</td></tr>
+<tr><td>Softening temperature barely identifiable</td><td>In the trial its estimate moved 4 K while the hidden truth fell 30 K (still inside 2 std)</td><td>Take it from the burden's softening-melting tests; keep its wide band on screen</td></tr>
+<tr><td>Wall heat transfer weakly seen</td><td>Only through top gas and tap samples; its estimate stays near the prior</td><td>Ask the plant for stave cooling-water ΔT or heat-flux data</td></tr>
+<tr><td>Fast sensors and the 1 h input average</td><td>An instant plant (lag 0) still flags sensors for 1 to 3 h after input steps: 110 sensor-ticks on 6 sensors</td><td>Fit tau_u to the furnace's measured response, per sensor kind if needed (blast pressure, top gas)</td></tr>
+<tr><td>Tap samples flagged late</td><td>HMT and [Si] come every 2 h and count as current, though in a plant they lag 1 to 2 h; a flag needs 3 bad samples, so at least 4 h, and the fault tests covered a wall thermocouple only</td><td>Give taps their delay and their own fault rule on plant data</td></tr>
+<tr><td>Steady-state surrogate</td><td>Follows changes only through the 1 h input average, so it lags a sudden change</td><td>A dynamic surrogate or the solver's transient mode later</td></tr>
 <tr><td>2D axisymmetric model</td><td>Cannot see one weak tuyere or one hot stave sector</td><td>Average sensors per height ring; show the spread as information</td></tr>
-<tr><td>Wall heat transfer unobservable</td><td>That parameter stays at its prior</td><td>Ask the plant for stave cooling-water ΔT or heat-flux data</td></tr>
 <tr><td>Fault flag is shared</td><td>"Sensor broken" and "model disagrees" look the same</td><td>Split the flag once plant data shows which happens</td></tr>
-<tr><td>No authentication on the server</td><td>Anyone on the network could connect</td><td>Localhost today; token or TLS proxy before the plant network</td></tr>
+<tr><td>No authentication on the server</td><td>Anyone on the network could connect</td><td>Localhost by default; token or TLS proxy before the plant network</td></tr>
 </tbody>
 </table>
-<p style="margin-top:16px;color:var(--soft);font-size:14px">Code: twin/ in the bf2d repository (data, rom, fusion, service), interfaces in twin/CONTRACT.md. About 1,800 lines of Python plus the viewer.</p>
+<p style="margin-top:16px;color:var(--soft);font-size:14px">Code: twin/ in the bf2d repository, branch digital-twin-poc (data, rom, fusion, service, unity); interfaces in twin/CONTRACT.md, how to rerun in twin/RUNBOOK.md. About 1,800 lines of Python and 1,400 of C# for the viewer.</p>
 </div>
 </section>
 

@@ -2,6 +2,7 @@
 
 Solver runs -> fast surrogate (ROM) -> sensor fusion (ensemble Kalman) -> live
 WebSocket stream for Unity / the browser viewer. Interfaces: [CONTRACT.md](CONTRACT.md).
+Rerun the whole cycle (after calibration, or for the real plant): [RUNBOOK.md](RUNBOOK.md).
 
 | Part | Folder | Entry points |
 |---|---|---|
@@ -16,7 +17,8 @@ Run from the repo root (Windows Python with numpy, scipy, pandas, scikit-learn, 
 ```
 python twin/data/generate.py --n 400 --workers 8 --threads 2   # hours; below-normal priority
 python twin/data/merge.py
-python twin/rom/train.py && python twin/rom/evaluate.py
+python twin/rom/train.py
+python twin/rom/evaluate.py
 python twin/fusion/twin_experiment.py                          # proof against held-out solver cases
 python twin/service/server.py                                  # ws://localhost:8765
 python twin/service/client_test.py                             # acceptance test (25 checks)

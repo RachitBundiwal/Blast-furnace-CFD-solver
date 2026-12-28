@@ -122,7 +122,8 @@ namespace BFTwin.Runtime
             if (Selected == null || !Meta.Fields.Contains(Selected))
                 Selected = Meta.DefaultFields.FirstOrDefault(Meta.Fields.Contains) ?? Meta.Fields.FirstOrDefault();
             float s = 0.012f * (float)(ze[Meta.Nz] - ze[0]), e = 0.004f * s / 0.012f;   // marker size, offset toward the camera
-            Markers = Meta.Sensors.Select(x => x.R == null || x.Z == null ? new Vector3(float.NaN, 0, 0) : new Vector3((float)x.R.Value, (float)x.Z.Value, -e)).ToArray();
+            Markers = Meta.Sensors.Select(x => double.IsFinite(x.R + x.Z ?? double.NaN) ? new Vector3((float)x.R.Value, (float)x.Z.Value, -e)
+                : new Vector3(float.NaN, 0, 0)).ToArray();                   // r or z null, NaN or infinite: no marker (one NaN made the mesh bounds NaN)
             var pos = new List<Vector3>();
             var tri = new List<int>();
             foreach (var p in Markers.Where(p => !float.IsNaN(p.x)))
@@ -135,7 +136,9 @@ namespace BFTwin.Runtime
                 }
             ToMesh(markerMesh, new MeshData { Pos = pos.SelectMany(v => new[] { v.x, v.y, v.z }).ToArray(), Tri = tri.ToArray() });
             Fill(markerMesh, White);
-            Orbit?.SetBounds(secMesh.bounds, cutMesh.bounds);
+            Bounds flat = secMesh.bounds, solid = cutMesh.bounds;
+            foreach (var p in Markers.Where(p => !float.IsNaN(p.x))) { flat.Encapsulate(p); solid.Encapsulate(p); }   // centres: markers outside the outline framed, inside ones change nothing
+            Orbit?.SetBounds(flat, solid);
             Frame();
             Debug.Log($"BF Twin: meta {Meta.Nr} x {Meta.Nz} ({Meta.Active} active), {Meta.Fields.Count} fields, {Meta.Sensors.Count} sensors; " +
                       $"section {SectionVertices} vertices, cutaway {CutawayVertices} vertices");
