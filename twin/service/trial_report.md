@@ -2,8 +2,8 @@
 
 The server used the real parts (startup log): ROM `twin/rom/model.pkl` (retrained 12-23 on 288 cases;
 18 inputs, 22 fields, 17 KPIs), `twin/fusion/sensors.json` (26 sensors) and Twin `twin/fusion/twin.py`
-(with the A3/A4 fault-test fixes, `tau_u` = 1 h). `client_test.py`: 25/25 checks pass (24 + the new units check).
-The old 24-check test also passes against the new server, so the new meta keys are backward compatible.
+(A3-A5 plus the F1-F3 fix of 12-28, `tau_u` = 1 h). Rerun 12-28 with that twin. `client_test.py`: 25/25 checks
+pass (24 + the units check). The old 24-check test also passes, so the step-7 meta keys are backward compatible.
 
 ## Settings and commands
 
@@ -22,31 +22,36 @@ Calibration figures are fractions of each `cal_*` range. Ranges in a cell cover 
 
 | | before: instant plant | after: 1 h lag | after, +81 K fault | after, 5 min steps | after, 1 min steps |
 |---|---|---|---|---|---|
-| fault flagged after | 20 min | 20 min | 20 min | 10 min | 2 min |
-| fault still flagged afterwards | 43 % of ticks | 100 % | 100 % | 100 % | 100 % |
-| false flags on the faulty TC before the fault | 0 | 0 | 0 | 0 | 0 |
-| false flags on healthy sensors (sensor-ticks) | 117 on 8 sensors | 13, all TC_wall_3m | 13 | 0 | 0 |
-| ticks with any healthy sensor flagged | 38 / 60 | 13 / 60 | 13 / 60 | 0 / 120 | 0 / 600 |
+| fault flagged after | 0 min (1) | 20 min | 20 min | 10 min | 2 min |
+| fault still flagged afterwards (2) | 89 % of ticks | 97 % | 97 % | 99 % | 100 % |
+| false flags on the faulty TC before the fault | 1 | 0 | 0 | 0 | 0 |
+| false flags on healthy sensors (sensor-ticks) | 110 on 6 sensors | 0 | 0 | 0 | 0 |
+| ticks with any healthy sensor flagged | 35 / 60 | 0 / 60 | 0 / 60 | 0 / 120 | 0 / 600 |
 | truth within 2 std (each cal) | 100 % | 100 % | 100 % | 100 % | 100 % |
-| largest one-tick move of a cal mean | 0.064-0.082 | 0.010-0.020 | 0.010-0.020 | 0.006-0.020 | 0.005-0.008 |
-| largest cal error during the run | 0.13-0.32 | 0.07-0.16 | 0.07-0.16 | 0.07-0.16 | 0.07-0.16 |
-| step time median / p90 / max | 95 / 119 / 138 ms | 92 / 115 / 314 ms | 93 / 116 / 138 ms | 96 / 119 / 140 ms | 91 / 123 / 183 ms |
+| largest one-tick move of a cal mean | 0.041-0.059 | 0.010-0.014 | 0.010-0.014 | 0.006-0.010 | 0.003-0.005 |
+| largest cal error during the run | 0.12-0.26 | 0.07-0.15 | 0.07-0.15 | 0.07-0.16 | 0.07-0.16 |
+| step time median / p90 / max | 81 / 98 / 135 ms | 79 / 103 / 163 ms | 81 / 113 / 142 ms | 76 / 103 / 176 ms | 78 / 99 / 181 ms |
+
+(1) TC_wall_13m was already flagged one tick before the fault (the instant plant's own transient), so it counts as
+caught at once. (2) The flag restarts at 600 min, 6 h after the sensor turned suspect (`t_exp`, A5).
+On 12-23, before the fix: before 117 false flags on 8 sensors and the fault held on 43 %; after and +81 K 13 each,
+all TC_wall_3m; largest one-tick cal move up to 0.082 (before) and 0.020; largest cal error 0.13-0.32 (before).
 
 How the variant columns were run: +81 K is `--fault-bias 1.3`. 5 min steps is `--speed 1500 --tick 0.2`. 1 min steps is `--speed 300 --tick 0.2`.
 Results depend only on the simulated step `speed * tick`, not on the real-time pace.
 
-End calibration error after the trial (after run): softening +0.096, melting -0.005, voidage +0.007,
-wall h +0.095, liquid htc -0.092. The softening temperature is barely identifiable (step 6: SNR 0.5). Its
-estimate moves about 5 K while the hidden truth drifts 30 K, but the truth stays inside the 2 std band.
+End calibration error after the trial (after run): softening +0.102, melting +0.018, voidage +0.004,
+wall h +0.120, liquid htc -0.100. The softening temperature is barely identifiable (step 6: SNR 0.5). Its
+estimate moves about 4 K while the hidden truth drifts 30 K, but the truth stays inside the 2 std band.
 
-KPI std over the after run, min..max (end): hot metal T 32.7..39.4 (33.5) C, [Si] 0.36..0.61 %,
-pressure drop and blast pressure 0.166..0.243 bar, top gas T 7.7..16 C, eta CO 1.6..2.7 %, top CO / CO2 / H2
+KPI std over the after run, min..max (end): hot metal T 32.9..39.4 (33.7) C, [Si] 0.36..0.61 %,
+pressure drop and blast pressure 0.166..0.243 bar, top gas T 7.8..16 C, eta CO 1.6..2.7 %, top CO / CO2 / H2
 0.78..1.37 / 0.64..1.29 / 0.07..0.18 %, cohesive zone top / bottom 2.2..3.1 / 0.8..1.0 m, total fuel 6.1..8.6
 and coke rate 5.5..8.4 kg/tHM, heat loss 1.2..1.9 MW, raft T 14.5..25.5 C, hot metal 46..67 t/d, eta H2 1.2..2.5 %.
 The floor is the ROM's own std times `rom_inflate` 2 (at mid inputs: HMT 31.8 C, dP 0.174 bar). Calibration
 cannot shrink this band. Only a better ROM can.
 
-## What changed and why
+## What changed in step 7 (12-23) and why
 
 - `plant_replay.py`: the readings now come from a first-order lag of the inputs (tau 1 h, `w = min(1, dt / tau)`).
   `u` still carries the raw inputs. The reason is that twin.py (A3) averages the measured inputs over `tau_u` = 1 h,
@@ -65,36 +70,40 @@ cannot shrink this band. Only a better ROM can.
   Record lines carry `truth.fault_id`, `fault_at`, `fault_bias` and `step_ms`. New option `--lag`.
 - `client_test.py`: a units check. `trial.py`: new.
 
-## Remaining false flags: TC_wall_3m (twin.py, not changed here)
+## F1-F3 fix in twin.py (12-28)
 
-The jump test flags TC_wall_3m while its innovation z is 0.0-0.2. This happens only at 10 min steps (210-420 min),
-not at 5 or 1 min steps. Replaying the record through the Twin (it reproduces all 60 ticks) shows the cause:
-- The jump test's scale `sqrt(v + sigma^2)` shrank to 11.6 K (sigma 10 K) in the quiet first 2 h and froze at 140 min.
-- After the PCI step the reading there swings by about 700 K over the run, and the forecast spread grows
-  to 55-196 K. Normal step-to-step innovations of 40-80 K then exceed 4 x 11.6 K.
-- The baseline froze at 140 min, when the PCI step first pushed |zj| above 2.5 (the A4 gate, zj = 3.3), and
-  stays frozen while `bad > 0` (the rule from before A4) until 480 min.
+The step-7 review found three twin.py problems. The fix, chosen from four designs on 22 replayed records and the
+70 solver cases (`twin/fusion/experiment_report.md`), removes all three here:
+- F1, TC_wall_3m flagged at 10 min steps: the jump test's scale shrank to 11.6 K in the quiet first 2 h and froze,
+  so normal 40-80 K innovations after the PCI step tripped it. It now has a floor (the noise of innovation minus
+  baseline): 13 -> 0 false flags in after and +81 K.
+- F2, a "plant changed" reset dropped a flagged fault: flagged sensors whose jump the lag cannot explain keep
+  their baseline. In before the fault is held on 89 % of ticks instead of 43 %.
+- F3, a plant lag other than `tau_u` gave false flags: the forecast change between inputs averaged over
+  `tau_u` / 2 and 2 `tau_u` counts as model error, and the jump test allows for it when the other sensors show
+  the same lag (lag 30 and 120 min: see below).
 
-A fix belongs in twin.py, for example adding the current forecast spread to the jump-test variance.
-
-A related twin.py risk showed up in the before run. A "plant changed" reset also clears the baseline of a sensor
-that is already flagged. Where the ROM std is large, the z test cannot hold the flag on its own, so the fault
-is dropped, and the restarted baseline then takes the biased reading as normal.
+Remaining: an instant plant (`--lag 0`) is outside that factor-2 band. Each input step still looks like a
+calibration change, so sensors are flagged for 1-3 h after the PCI and O2 steps: 110 sensor-ticks on 6 sensors
+(12-23: 117 on 8). On four other lag-0 test records the fix gave more false flags than before (606 vs 470),
+because a sensor flagged before a "plant changed" step can keep its flag until `t_exp` (6 h). On the real plant,
+fit `tau_u` (per sensor kind if needed) before relying on the flags of fast sensors (blast pressure, top gas).
 
 ## Live demo in Unity
 
-Step time per tick (plant + Twin, server log) is a median of 92 ms, p90 ~120 ms and max 140-180 ms, with one 314 ms outlier.
+Step time per tick (plant + Twin, server log, 12-28) is a median of 76-81 ms, p90 ~100-115 ms and max 135-180 ms.
 A state frame is 43 kB with the 5 default fields, and meta is 10 kB.
 - Recommended: `python twin/service/server.py --speed 300`. That is 1 state/s, 5 simulated min per tick and the
   10 h scenario in 2 min: PCI step at 24 s, fault at 48 s (flagged 2 ticks later), O2 step at 60 s.
   The trial had no false flags at this step.
 - Smoother: `--speed 600 --tick 0.5`, the same 5 min step at 2 states/s. Keep the tick at 0.25 s or more.
-- Avoid `--speed 600` with a 1 s tick (10 min steps) for the demo because of the TC_wall_3m flags. The default
-  `--speed 60` (1 min steps) also works, but the scenario then takes 10 min.
-- These results need the plant's lag to equal the twin's `tau_u` (both exactly 1 h here). Review rerun at 5 min
-  steps: `--lag 30` gave 115 and `--lag 120` 106 healthy false flags instead of 0 (TC_wall_3m, TC_wall_5.5m; with
-  `--lag 30` also top_CO/CO2), and with `--lag 120` the melting-temperature truth was within 2 std on only 41 % of
-  ticks. The fault was still caught after 10 min. On the real plant, set `tau_u` from its measured response first.
+- `--speed 600` with a 1 s tick (10 min steps) is clean too since the 12-28 fix (it had 13 TC_wall_3m flags). The
+  default `--speed 60` (1 min steps) also works, but the scenario then takes 10 min.
+- The plant's lag may differ from the twin's `tau_u` (1 h) by a factor of 2. At 5 min steps
+  (`--speed 1500 --tick 0.2 --lag 30`, or `--lag 120`) there are 0 healthy false flags (12-23: 115 and 106), the
+  melting-temperature truth stays within 2 std on 100 % of ticks (12-23 at `--lag 120`: 41 %), and the fault is
+  still caught after 10 min. `--lag 0` is outside that band (see above). On the real plant, set `tau_u` from its
+  measured response first.
 
 ## How to rerun
 

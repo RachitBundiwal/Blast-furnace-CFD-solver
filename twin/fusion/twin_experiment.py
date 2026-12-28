@@ -294,8 +294,10 @@ NOTES = """
   inputs. The real furnace lags its inputs by hours (solid residence time ~6-8 h), so the twin averages
   the measured inputs over `tau_u` (default 1 h); this also keeps input noise from shaking the forecast
   (and the fault tests), but the twin lags a sudden change: the first steps after the instant switch in
-  (b) are worse than without averaging. On plant data set `tau_u` to the furnace's response, or use a
-  dynamic ROM.
+  (b) are worse than without averaging. The response time only has to be right within a factor of 2: the
+  forecast change between inputs averaged over `tau_u` / 2 and 2 `tau_u` counts as model error, and the jump
+  test allows for it when the other sensors show the same lag. On plant data set `tau_u` to the furnace's
+  response (an instant response, lag 0, is outside that band), or use a dynamic ROM.
 - Tap samples (HMT, [Si]) are treated as current. In a plant they lag 1-2 h, which is harmless only while
   the furnace is near steady state.
 - Call step() at the plant sampling interval with plant time t (e.g. once a minute), not once per

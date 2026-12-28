@@ -48,7 +48,7 @@ everything else; hidden softening temperature falls 30 K over 10 h; tap sensors 
 every 120 min; the middle wall thermocouple gets a bias of 6 std (its noise and the ROM error there
 combined) from 240 min (`--fault-at`, `--fault-bias`). Like a furnace, the readings follow a first-order
 lag of the inputs (`--lag`, 1 h), while `u` carries the raw inputs; the twin averages the measured inputs
-over the same 1 h (`tau_u` in twin.py). With an instant plant (`--lag 0`) every input step and the sines
+over the same 1 h (`tau_u` in twin.py; a plant lag of 30 min to 2 h is tolerated). With an instant plant (`--lag 0`) every input step and the sines
 look like a calibration change to the twin: false flags and calibration jumps (see `trial_report.md`).
 
 ## Protocol (CONTRACT.md section 4)

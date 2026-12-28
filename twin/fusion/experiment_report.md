@@ -12,10 +12,10 @@ Calibration error |estimate - truth| as a fraction of the parameter range (mean 
 | parameter | prior (mid-range) | after 1 step | after 6 h | posterior σ / prior σ | truth within ±2σ |
 |---|---|---|---|---|---|
 | softening_temperature | 0.270 | 0.260 | 0.249 | 0.88 | 93 % |
-| melting_temperature | 0.235 | 0.220 | 0.220 | 0.65 | 80 % |
+| melting_temperature | 0.235 | 0.220 | 0.219 | 0.65 | 81 % |
 | ore_layer_voidage | 0.235 | 0.109 | 0.062 | 0.32 | 91 % |
-| bed_wall_h_contact | 0.255 | 0.257 | 0.217 | 0.80 | 90 % |
-| liquid_bed_htc | 0.236 | 0.233 | 0.233 | 0.80 | 89 % |
+| bed_wall_h_contact | 0.255 | 0.257 | 0.217 | 0.81 | 90 % |
+| liquid_bed_htc | 0.236 | 0.233 | 0.231 | 0.80 | 89 % |
 
 
 Field RMSE vs the solver over all active cells (mean over cases). 'ROM at true cal' is the floor the filter can reach with this ROM.
@@ -23,13 +23,13 @@ Field RMSE vs the solver over all active cells (mean over cases). 'ROM at true c
 
 | field | prior (ROM, mid-range cal) | fused (6 h) | ROM at true cal | reduction |
 |---|---|---|---|---|
-| T_solid_C [K] | 100.2 | 82.59 | 86.13 | 18 % |
-| T_gas_C [K] | 99.9 | 82.29 | 85.81 | 18 % |
+| T_solid_C [K] | 100.2 | 82.67 | 86.13 | 18 % |
+| T_gas_C [K] | 99.9 | 82.37 | 85.81 | 18 % |
 | P_bar [bar] | 0.1033 | 0.04579 | 0.04909 | 56 % |
-| x_CO [-] | 0.02966 | 0.0283 | 0.02861 | 5 % |
+| x_CO [-] | 0.02966 | 0.02828 | 0.02861 | 5 % |
 
 
-step() time, n_ens = 64: median 159 ms, max 2094 ms.
+step() time, n_ens = 64: median 76 ms, max 201 ms.
 
 
 ![cal traces](figs/static_cal.png)
@@ -61,14 +61,14 @@ Verdict from (a): **softening_temperature**: not identifiable; **melting_tempera
 
 | parameter | end of case A | first step after switch | 6 h after switch | truth within ±2σ at end |
 |---|---|---|---|---|
-| softening_temperature | 0.284 | 0.272 | 0.257 | 86 % |
-| melting_temperature | 0.198 | 0.286 | 0.246 | 69 % |
-| ore_layer_voidage | 0.065 | 0.324 | 0.148 | 67 % |
-| bed_wall_h_contact | 0.221 | 0.262 | 0.252 | 69 % |
-| liquid_bed_htc | 0.220 | 0.278 | 0.286 | 67 % |
+| softening_temperature | 0.284 | 0.271 | 0.256 | 89 % |
+| melting_temperature | 0.198 | 0.288 | 0.252 | 73 % |
+| ore_layer_voidage | 0.065 | 0.319 | 0.147 | 66 % |
+| bed_wall_h_contact | 0.221 | 0.254 | 0.242 | 81 % |
+| liquid_bed_htc | 0.220 | 0.280 | 0.279 | 66 % |
 
 
-Field RMSE, first step after the switch -> 6 h later: T_solid_C 159.6 -> 85.67, T_gas_C 159.1 -> 85.37, P_bar 0.194 -> 0.061, x_CO 0.05705 -> 0.02879.
+Field RMSE, first step after the switch -> 6 h later: T_solid_C 159.9 -> 86.33, T_gas_C 159.4 -> 86.03, P_bar 0.1947 -> 0.06015, x_CO 0.05706 -> 0.02883.
 
 
 ![tracking](figs/tracking_cal.png)
@@ -76,9 +76,9 @@ Field RMSE, first step after the switch -> 6 h later: T_solid_C 159.6 -> 85.67, 
 
 ## (c) Fault: +80 K bias on TC_wall_13m from t = 2 h
 
-- flagged in 53 / 70 cases; detection delay median 20 min, max 160 min
-- steps with any other sensor flagged: 0.7 per 36-step run (fault-free runs: 1.2)
-- final cal estimate, faulty run vs fault-free run (same noise): mean shift 0.02 posterior σ (max 0.25); final cal error 0.196 vs 0.196 of range without the fault
+- flagged in 67 / 70 cases; detection delay median 20 min, max 150 min
+- steps with any other sensor flagged: 0.6 per 36-step run (fault-free runs: 1.0)
+- final cal estimate, faulty run vs fault-free run (same noise): mean shift 0.01 posterior σ (max 0.25); final cal error 0.196 vs 0.196 of range without the fault
 
 
 ![fault](figs/fault.png)
@@ -100,8 +100,10 @@ Field RMSE, first step after the switch -> 6 h later: T_solid_C 159.6 -> 85.67, 
   inputs. The real furnace lags its inputs by hours (solid residence time ~6-8 h), so the twin averages
   the measured inputs over `tau_u` (default 1 h); this also keeps input noise from shaking the forecast
   (and the fault tests), but the twin lags a sudden change: the first steps after the instant switch in
-  (b) are worse than without averaging. On plant data set `tau_u` to the furnace's response, or use a
-  dynamic ROM.
+  (b) are worse than without averaging. The response time only has to be right within a factor of 2: the
+  forecast change between inputs averaged over `tau_u` / 2 and 2 `tau_u` counts as model error, and the jump
+  test allows for it when the other sensors show the same lag. On plant data set `tau_u` to the furnace's
+  response (an instant response, lag 0, is outside that band), or use a dynamic ROM.
 - Tap samples (HMT, [Si]) are treated as current. In a plant they lag 1-2 h, which is harmless only while
   the furnace is near steady state.
 - Call step() at the plant sampling interval with plant time t (e.g. once a minute), not once per
